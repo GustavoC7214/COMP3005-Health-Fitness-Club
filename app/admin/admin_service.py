@@ -478,6 +478,41 @@ def update_group_class(
         exclude_class_id=class_id,
     )
 
+    # Ensure registered members are available
+    # at the requested new time.
+    registrations = session.scalars(
+        select(ClassAttendance).where(
+            ClassAttendance.class_id == class_id,
+            ClassAttendance.status == "registered",
+            )
+    )
+
+    for registration in registrations:
+        member_id = registration.member_id
+
+        if get_member_class_conflict(
+                session,
+                member_id,
+                start_time,
+                end_time,
+                exclude_class_id=class_id,
+        ) is not None:
+            raise ValueError(
+                f"Member {member_id} has another group class "
+                "during the requested time."
+            )
+
+        if get_member_pt_conflict(
+                session,
+                member_id,
+                start_time,
+                end_time,
+        ) is not None:
+            raise ValueError(
+                f"Member {member_id} has a PT session "
+                "during the requested time."
+            )
+
     group_class.name = name
     group_class.trainer_id = trainer_id
     group_class.room_id = room_id

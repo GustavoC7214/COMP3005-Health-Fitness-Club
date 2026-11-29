@@ -5,6 +5,11 @@ from datetime import datetime
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
+from app.admin.admin_queries import (
+    get_trainer_class_conflict,
+    get_member_class_conflict,
+)
+from app.admin.admin_service import validate_room_booking
 from app.members.member_queries import member_goals
 from app.models.member import HealthMetric, Member
 from app.models.trainer import PTSession, Trainer, TrainerAvailability
@@ -126,6 +131,17 @@ def book_pt_session(
     if member_conflict is not None:
         raise ValueError("The member already has a booking at this time.")
 
+    # Check conflicts with group classes.
+    if get_trainer_class_conflict(
+        session, trainer_id, start_time, end_time
+    ) is not None:
+        raise ValueError("The trainer already has a group class at this time.")
+
+    if get_member_class_conflict(
+        session, member_id, start_time, end_time
+    ) is not None:
+        raise ValueError("The member already has a group class at this time.")
+
     booking = PTSession(
         member_id=member_id,
         trainer_id=trainer_id,
@@ -200,6 +216,27 @@ def reschedule_pt_session(
     )
     if member_conflict is not None:
         raise ValueError("The member already has a booking at this time.")
+
+    # Check conflicts with group classes and the assigned room.
+    if get_trainer_class_conflict(
+        session, booking.trainer_id, new_start_time, new_end_time
+    ) is not None:
+        raise ValueError("The trainer already has a group class at this time.")
+
+    if get_member_class_conflict(
+        session, booking.member_id, new_start_time, new_end_time
+    ) is not None:
+        raise ValueError("The member already has a group class at this time.")
+
+    if booking.room_id is not None:
+        validate_room_booking(
+            session=session,
+            room_id=booking.room_id,
+            start_time=new_start_time,
+            end_time=new_end_time,
+            required_capacity=2,
+            exclude_session_id=session_id,
+        )
 
     booking.start_time = new_start_time
     booking.end_time = new_end_time
