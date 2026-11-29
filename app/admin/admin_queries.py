@@ -1,6 +1,9 @@
 """Database queries for administrative operations."""
 
 from datetime import UTC, datetime
+from sqlalchemy import func
+from app.models.member_attendance import ClassAttendance
+from app.models.trainer import Trainer, TrainerAvailability
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -144,3 +147,210 @@ def get_room_schedule(
         bookings,
         key=lambda booking: booking["start_time"],
     )
+
+def get_group_class(
+        session: Session,
+        class_id: int,
+) -> GroupClass | None:
+    """Retrieve a group class by ID."""
+    return session.get(GroupClass, class_id)
+
+
+def get_all_classes(session: Session) -> list[GroupClass]:
+    """Return all group classes ordered by start time."""
+    return list(
+        session.scalars(
+            select(GroupClass)
+            .order_by(GroupClass.start_time)
+        )
+    )
+
+
+def get_all_trainers(session: Session) -> list[Trainer]:
+    """Return all trainers."""
+    return list(
+        session.scalars(
+            select(Trainer)
+            .order_by(Trainer.trainer_id)
+        )
+    )
+
+
+def get_trainer_available_slot(
+        session: Session,
+        trainer_id: int,
+        start_time: datetime,
+        end_time: datetime,
+) -> TrainerAvailability | None:
+    """Check whether availability covers the entire class."""
+
+    start_time = to_naive_utc(start_time)
+    end_time = to_naive_utc(end_time)
+
+    return session.scalar(
+        select(TrainerAvailability).where(
+            TrainerAvailability.trainer_id == trainer_id,
+            TrainerAvailability.start_time <= start_time,
+            TrainerAvailability.end_time >= end_time,
+            ).limit(1)
+    )
+
+
+def get_trainer_class_conflict(
+        session: Session,
+        trainer_id: int,
+        start_time: datetime,
+        end_time: datetime,
+        exclude_class_id: int | None = None,
+) -> GroupClass | None:
+    """Find overlapping group classes assigned to a trainer."""
+
+    start_time = to_aware_utc(start_time)
+    end_time = to_aware_utc(end_time)
+
+    query = select(GroupClass).where(
+        GroupClass.trainer_id == trainer_id,
+        GroupClass.status != "cancelled",
+        GroupClass.start_time < end_time,
+        GroupClass.end_time > start_time,
+        )
+
+    if exclude_class_id is not None:
+        query = query.where(
+            GroupClass.class_id != exclude_class_id
+        )
+
+    return session.scalar(query.limit(1))
+
+
+def get_trainer_pt_conflict(
+        session: Session,
+        trainer_id: int,
+        start_time: datetime,
+        end_time: datetime,
+) -> PTSession | None:
+    """Find overlapping personal training sessions."""
+
+    start_time = to_naive_utc(start_time)
+    end_time = to_naive_utc(end_time)
+
+    return session.scalar(
+        select(PTSession).where(
+            PTSession.trainer_id == trainer_id,
+            PTSession.status != "cancelled",
+            PTSession.start_time < end_time,
+            PTSession.end_time > start_time,
+            ).limit(1)
+    )
+
+
+def get_group_class(
+        session: Session,
+        class_id: int,
+) -> GroupClass | None:
+    """Retrieve a group class by ID."""
+    return session.get(GroupClass, class_id)
+
+
+def get_all_classes(session: Session) -> list[GroupClass]:
+    """Return all group classes ordered by start time."""
+    return list(
+        session.scalars(
+            select(GroupClass)
+            .order_by(GroupClass.start_time)
+        )
+    )
+
+
+def get_all_trainers(session: Session) -> list[Trainer]:
+    """Return all trainers."""
+    return list(
+        session.scalars(
+            select(Trainer)
+            .order_by(Trainer.trainer_id)
+        )
+    )
+
+
+def get_trainer_available_slot(
+        session: Session,
+        trainer_id: int,
+        start_time: datetime,
+        end_time: datetime,
+) -> TrainerAvailability | None:
+    """Check whether availability covers the entire class."""
+
+    start_time = to_naive_utc(start_time)
+    end_time = to_naive_utc(end_time)
+
+    return session.scalar(
+        select(TrainerAvailability).where(
+            TrainerAvailability.trainer_id == trainer_id,
+            TrainerAvailability.start_time <= start_time,
+            TrainerAvailability.end_time >= end_time,
+            ).limit(1)
+    )
+
+
+def get_trainer_class_conflict(
+        session: Session,
+        trainer_id: int,
+        start_time: datetime,
+        end_time: datetime,
+        exclude_class_id: int | None = None,
+) -> GroupClass | None:
+    """Find overlapping group classes assigned to a trainer."""
+
+    start_time = to_aware_utc(start_time)
+    end_time = to_aware_utc(end_time)
+
+    query = select(GroupClass).where(
+        GroupClass.trainer_id == trainer_id,
+        GroupClass.status != "cancelled",
+        GroupClass.start_time < end_time,
+        GroupClass.end_time > start_time,
+        )
+
+    if exclude_class_id is not None:
+        query = query.where(
+            GroupClass.class_id != exclude_class_id
+        )
+
+    return session.scalar(query.limit(1))
+
+
+def get_trainer_pt_conflict(
+        session: Session,
+        trainer_id: int,
+        start_time: datetime,
+        end_time: datetime,
+) -> PTSession | None:
+    """Find overlapping personal training sessions."""
+
+    start_time = to_naive_utc(start_time)
+    end_time = to_naive_utc(end_time)
+
+    return session.scalar(
+        select(PTSession).where(
+            PTSession.trainer_id == trainer_id,
+            PTSession.status != "cancelled",
+            PTSession.start_time < end_time,
+            PTSession.end_time > start_time,
+            ).limit(1)
+    )
+
+
+def get_class_enrollment_count(
+        session: Session,
+        class_id: int,
+) -> int:
+    """Count class registrations that have not been cancelled."""
+
+    return session.scalar(
+        select(func.count())
+        .select_from(ClassAttendance)
+        .where(
+            ClassAttendance.class_id == class_id,
+            ClassAttendance.status != "cancelled",
+            )
+    ) or 0

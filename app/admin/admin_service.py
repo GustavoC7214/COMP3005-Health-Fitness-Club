@@ -6,14 +6,16 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.admin.admin_queries import (
-    get_all_rooms,
-    get_room,
-    get_room_by_name,
-    get_room_class_conflict,
-    get_room_pt_conflict,
-    get_room_schedule,
-    to_aware_utc,
+    get_all_classes,
+    get_all_trainers,
+    get_class_enrollment_count,
+    get_trainer_available_slot,
+    get_trainer_class_conflict,
+    get_trainer_pt_conflict,
 )
+
+from app.models.member_attendance import ClassAttendance
+from app.models.trainer import Trainer
 from app.models.admin import Room
 from app.models.member_attendance import GroupClass
 from app.models.trainer import PTSession
@@ -225,3 +227,312 @@ def view_room_schedule(
         )
 
     return get_room_schedule(session, room_id)
+
+def list_trainers(session: Session) -> list[Trainer]:
+    """Return all trainers."""
+    return get_all_trainers(session)
+
+
+def list_classes(session: Session) -> list[GroupClass]:
+    """Return all group fitness classes."""
+    return get_all_classes(session)
+
+
+def validate_trainer_booking(
+        session: Session,
+        trainer_id: int,
+        start_time: datetime,
+        end_time: datetime,
+        exclude_class_id: int | None = None,
+) -> Trainer:
+    """Validate trainer availability and scheduling conflicts."""
+
+    start_time = to_aware_utc(start_time)
+    end_time = to_aware_utc(end_time)
+
+    if end_time <= start_time:
+        raise ValueError(
+            "End time must be after start time."
+        )
+
+    # Lock the trainer during scheduling validation.
+    trainer = session.scalar(
+        select(Trainer)
+        .where(Trainer.trainer_id == trainer_id)
+        .with_for_update()
+    )
+
+    if trainer is None:
+        raise ValueError(
+            f"Trainer {trainer_id} does not exist."
+        )
+
+    available_slot = get_trainer_available_slot(
+        session,
+        trainer_id,
+        start_time,
+        end_time,
+    )
+
+    if available_slot is None:
+        raise ValueError(
+            "The trainer is not available during this time."
+        )
+
+    class_conflict = get_trainer_class_conflict(
+        session,
+        trainer_id,
+        start_time,
+        end_time,
+        exclude_class_id,
+    )
+
+    if class_conflict is not None:
+        raise ValueError(
+            f"Trainer is already assigned to class "
+            f"'{class_conflict.name}'."
+        )
+
+    pt_conflict = get_trainer_pt_conflict(
+        session,
+        trainer_id,
+        start_time,
+        end_time,
+    )
+
+    if pt_conflict is not None:
+        raise ValueError(
+            f"Trainer already has PT session "
+            f"{pt_conflict.session_id} during this time."
+        )
+
+    return trainer
+
+
+def create_group_class(
+        session: Session,
+        name: str,
+        trainer_id: int,
+        room_id: int,
+        capacity: int,
+        start_time: datetime,
+        end_time: datetime,
+) -> GroupClass:
+    """Create a group fitness class."""
+
+    name = name.strip()
+    start_time = to_aware_utc(start_time)
+    end_time = to_aware_utc(end_time)
+
+    if not name:
+        raise ValueError("Class name cannot be empty.")
+
+    if len(name) > 150:
+        raise ValueError(
+            "Class name cannot exceed 150 characters."
+        )
+
+    if capacity <= 0:
+        raise ValueError(
+            "Class capacity must be greater than zero."
+        )
+
+    if end_time <= start_time:
+        raise ValueError(
+            "End time must be after start time."
+        )
+
+    validate_trainer_booking(
+        session,
+        trainer_id,
+        start_time,
+        end_time,
+    )
+
+    validate_room_booking(
+        session=session,
+        room_id=room_id,
+        start_time=start_time,
+        end_time=end_time,
+        required_capacity=capacity,
+    )
+
+    group_class = GroupClass(
+        name=name,
+        trainer_id=trainer_id,
+        room_id=room_id,
+        capacity=capacity,
+        start_time=start_time,
+        end_time=end_time,
+        status="scheduled",
+    )
+
+    session.add(group_class)
+    session.flush()
+
+    return group_class
+
+
+def update_group_class(
+        session: Session,
+        class_id: int,
+        name: str,
+        trainer_id: int,
+        room_id: int,
+        capacity: int,
+        start_time: datetime,
+        end_time: datetime,
+) -> GroupClass:
+    """Update an existing scheduled group class."""
+
+    group_class = session.scalar(
+        select(GroupClass)
+        .where(GroupClass.class_id == class_id)
+        .with_for_update()
+    )
+
+    if group_class is None:
+        raise ValueError(
+            f"Class {class_id} does not exist."
+        )
+
+    if group_class.status != "scheduled":
+        raise ValueError(
+            "Only scheduled classes can be updated."
+        )
+
+    name = name.strip()
+    start_time = to_aware_utc(start_time)
+    end_time = to_aware_utc(end_time)
+
+    if not name:
+        raise ValueError("Class name cannot be empty.")
+
+    if len(name) > 150:
+        raise ValueError(
+            "Class name cannot exceed 150 characters."
+        )
+
+    if capacity <= 0:
+        raise ValueError(
+            "Class capacity must be greater than zero."
+        )
+
+    if end_time <= start_time:
+        raise ValueError(
+            "End time must be after start time."
+        )
+
+    enrollment_count = get_class_enrollment_count(
+        session,
+        class_id,
+    )
+
+    if capacity < enrollment_count:
+        raise ValueError(
+            f"Cannot reduce capacity below "
+            f"{enrollment_count} existing registrations."
+        )
+
+    validate_trainer_booking(
+        session,
+        trainer_id,
+        start_time,
+        end_time,
+        exclude_class_id=class_id,
+    )
+
+    validate_room_booking(
+        session=session,
+        room_id=room_id,
+        start_time=start_time,
+        end_time=end_time,
+        required_capacity=capacity,
+        exclude_class_id=class_id,
+    )
+
+    group_class.name = name
+    group_class.trainer_id = trainer_id
+    group_class.room_id = room_id
+    group_class.capacity = capacity
+    group_class.start_time = start_time
+    group_class.end_time = end_time
+
+    session.flush()
+
+    return group_class
+
+
+def cancel_group_class(
+        session: Session,
+        class_id: int,
+) -> GroupClass:
+    """Cancel a class and its active registrations."""
+
+    group_class = session.scalar(
+        select(GroupClass)
+        .where(GroupClass.class_id == class_id)
+        .with_for_update()
+    )
+
+    if group_class is None:
+        raise ValueError(
+            f"Class {class_id} does not exist."
+        )
+
+    if group_class.status != "scheduled":
+        raise ValueError(
+            "Only scheduled classes can be cancelled."
+        )
+
+    group_class.status = "cancelled"
+
+    registrations = session.scalars(
+        select(ClassAttendance).where(
+            ClassAttendance.class_id == class_id,
+            ClassAttendance.status == "registered",
+            )
+    )
+
+    for registration in registrations:
+        registration.status = "cancelled"
+
+    session.flush()
+
+    return group_class
+
+
+def complete_group_class(
+        session: Session,
+        class_id: int,
+) -> GroupClass:
+    """Mark a finished group class as completed."""
+
+    group_class = session.scalar(
+        select(GroupClass)
+        .where(GroupClass.class_id == class_id)
+        .with_for_update()
+    )
+
+    if group_class is None:
+        raise ValueError(
+            f"Class {class_id} does not exist."
+        )
+
+    if group_class.status != "scheduled":
+        raise ValueError(
+            "Only scheduled classes can be completed."
+        )
+
+    from datetime import UTC
+
+    if to_aware_utc(group_class.end_time) > datetime.now(UTC):
+        raise ValueError(
+            "Cannot complete a class before it ends."
+        )
+
+    group_class.status = "completed"
+
+    session.flush()
+
+    return group_class
