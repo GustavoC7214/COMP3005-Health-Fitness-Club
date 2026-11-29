@@ -1,18 +1,44 @@
 """Business logic for administrative operations."""
 
-from datetime import datetime
+from datetime import UTC, datetime
+from decimal import Decimal, InvalidOperation
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from datetime import UTC
-
+from app.models.admin import Room, Invoice, InvoiceItem, Payment
 from app.models.member import Member
-from decimal import Decimal, InvalidOperation
-
-from app.models.admin import Invoice, InvoiceItem, Payment
+from app.models.member_attendance import GroupClass, ClassAttendance
+from app.models.trainer import Trainer, PTSession
 
 from app.admin.admin_queries import (
+    # Room Booking
+    to_aware_utc,
+    to_naive_utc,
+    get_room,
+    get_room_by_name,
+    get_all_rooms,
+    get_room_class_conflict,
+    get_room_pt_conflict,
+    get_room_schedule,
+
+    # Class Management
+    get_group_class,
+    get_all_classes,
+    get_all_trainers,
+    get_trainer_available_slot,
+    get_trainer_class_conflict,
+    get_trainer_pt_conflict,
+    get_class_enrollment_count,
+
+    # Group Class Registration
+    get_member_registration,
+    get_member_class_conflict,
+    get_member_pt_conflict,
+    get_available_classes,
+    get_member_registrations,
+
+    # Billing & Payment
     get_invoice,
     get_all_invoices,
     get_member_invoices,
@@ -20,12 +46,6 @@ from app.admin.admin_queries import (
     get_invoice_payments,
     get_outstanding_invoices,
 )
-
-from app.models.member_attendance import ClassAttendance
-from app.models.trainer import Trainer
-from app.models.admin import Room
-from app.models.member_attendance import GroupClass
-from app.models.trainer import PTSession
 
 
 def create_room(

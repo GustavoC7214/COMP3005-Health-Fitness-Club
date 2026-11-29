@@ -65,6 +65,12 @@ def main() -> int:
         help="Insert explicit Member 1 demo data using ORM",
     )
 
+    parser.add_argument(
+        "--seed-admin-demo",
+        action="store_true",
+        help="Insert Member 3 demonstration data using ORM",
+    )
+
     args = parser.parse_args()
 
     try:
@@ -81,6 +87,25 @@ def main() -> int:
                 member_id = seed_member_demo(session)
 
             print(f"Demo member ID: {member_id}")
+
+        if args.seed_admin_demo:
+            from app.database.connection import get_db_session
+            from app.database.admin_setup import seed_admin_demo
+
+            with get_db_session() as session:
+                demo = seed_admin_demo(session)
+
+            print("Member 3 demo data created successfully.")
+
+            for label, values in demo.items():
+                print(f"{label}: {values}")
+
+        if (
+                not args.init_db
+                and not args.seed_demo
+                and not args.seed_admin_demo
+        ):
+            run_main_menu()
 
         if not args.init_db and not args.seed_demo:
             run_main_menu()
