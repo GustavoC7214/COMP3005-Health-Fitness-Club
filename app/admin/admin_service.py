@@ -5,13 +5,16 @@ from datetime import datetime
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from datetime import UTC
+
+from app.models.member import Member
+
 from app.admin.admin_queries import (
-    get_all_classes,
-    get_all_trainers,
-    get_class_enrollment_count,
-    get_trainer_available_slot,
-    get_trainer_class_conflict,
-    get_trainer_pt_conflict,
+    get_member_registration,
+    get_member_class_conflict,
+    get_member_pt_conflict,
+    get_available_classes,
+    get_member_registrations,
 )
 
 from app.models.member_attendance import ClassAttendance
@@ -536,3 +539,201 @@ def complete_group_class(
     session.flush()
 
     return group_class
+
+def list_available_classes(
+        session: Session,
+) -> list[GroupClass]:
+    """Return upcoming classes with available spaces."""
+
+    return get_available_classes(session)
+
+
+def register_for_class(
+        session: Session,
+        member_id: int,
+        class_id: int,
+) -> ClassAttendance:
+    """Register a member for a group fitness class."""
+
+    # Lock the member to serialize registration requests.
+    member = session.scalar(
+        select(Member)
+        .where(Member.member_id == member_id)
+        .with_for_update()
+    )
+
+    if member is None:
+        raise ValueError(
+            f"Member {member_id} does not exist."
+        )
+
+    # Lock the class to prevent concurrent overbooking.
+    group_class = session.scalar(
+        select(GroupClass)
+        .where(GroupClass.class_id == class_id)
+        .with_for_update()
+    )
+
+    if group_class is None:
+        raise ValueError(
+            f"Class {class_id} does not exist."
+        )
+
+    if group_class.status != "scheduled":
+        raise ValueError(
+            "This class is not open for registration."
+        )
+
+    if group_class.room_id is None:
+        raise ValueError(
+            "This class has not been assigned a room."
+        )
+
+    if group_class.trainer_id is None:
+        raise ValueError(
+            "This class has not been assigned a trainer."
+        )
+
+    if to_aware_utc(group_class.start_time) <= datetime.now(UTC):
+        raise ValueError(
+            "Registration is closed because the class has started."
+        )
+
+    existing_registration = get_member_registration(
+        session,
+        member_id,
+        class_id,
+    )
+
+    if (
+            existing_registration is not None
+            and existing_registration.status != "cancelled"
+    ):
+        raise ValueError(
+            "Member is already registered for this class."
+        )
+
+    enrollment_count = get_class_enrollment_count(
+        session,
+        class_id,
+    )
+
+    if enrollment_count >= group_class.capacity:
+        raise ValueError(
+            "This class has reached maximum capacity."
+        )
+
+    class_conflict = get_member_class_conflict(
+        session,
+        member_id,
+        group_class.start_time,
+        group_class.end_time,
+        exclude_class_id=class_id,
+    )
+
+    if class_conflict is not None:
+        raise ValueError(
+            f"Member is already registered for "
+            f"'{class_conflict.name}' during this time."
+        )
+
+    pt_conflict = get_member_pt_conflict(
+        session,
+        member_id,
+        group_class.start_time,
+        group_class.end_time,
+    )
+
+    if pt_conflict is not None:
+        raise ValueError(
+            f"Member has PT session "
+            f"{pt_conflict.session_id} during this time."
+        )
+
+    # Reuse a previously cancelled registration.
+    if existing_registration is not None:
+        existing_registration.status = "registered"
+        existing_registration.recorded_at = datetime.now(UTC)
+
+        session.flush()
+
+        return existing_registration
+
+    registration = ClassAttendance(
+        member_id=member_id,
+        class_id=class_id,
+        status="registered",
+    )
+
+    session.add(registration)
+    session.flush()
+
+    return registration
+
+
+def cancel_class_registration(
+        session: Session,
+        member_id: int,
+        class_id: int,
+) -> ClassAttendance:
+    """Cancel a member's registration for a class."""
+
+    group_class = session.scalar(
+        select(GroupClass)
+        .where(GroupClass.class_id == class_id)
+        .with_for_update()
+    )
+
+    if group_class is None:
+        raise ValueError(
+            f"Class {class_id} does not exist."
+        )
+
+    if group_class.status != "scheduled":
+        raise ValueError(
+            "Only scheduled class registrations can be cancelled."
+        )
+
+    if to_aware_utc(group_class.start_time) <= datetime.now(UTC):
+        raise ValueError(
+            "Cannot cancel a registration after the class starts."
+        )
+
+    registration = get_member_registration(
+        session,
+        member_id,
+        class_id,
+    )
+
+    if registration is None:
+        raise ValueError(
+            "Member is not registered for this class."
+        )
+
+    if registration.status != "registered":
+        raise ValueError(
+            "This registration is not active."
+        )
+
+    registration.status = "cancelled"
+
+    session.flush()
+
+    return registration
+
+
+def view_member_registrations(
+        session: Session,
+        member_id: int,
+) -> list[ClassAttendance]:
+    """View a member's registration history."""
+
+    if session.get(Member, member_id) is None:
+        raise ValueError(
+            f"Member {member_id} does not exist."
+        )
+
+    return get_member_registrations(
+        session,
+        member_id,
+    )

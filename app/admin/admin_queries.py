@@ -244,102 +244,6 @@ def get_trainer_pt_conflict(
     )
 
 
-def get_group_class(
-        session: Session,
-        class_id: int,
-) -> GroupClass | None:
-    """Retrieve a group class by ID."""
-    return session.get(GroupClass, class_id)
-
-
-def get_all_classes(session: Session) -> list[GroupClass]:
-    """Return all group classes ordered by start time."""
-    return list(
-        session.scalars(
-            select(GroupClass)
-            .order_by(GroupClass.start_time)
-        )
-    )
-
-
-def get_all_trainers(session: Session) -> list[Trainer]:
-    """Return all trainers."""
-    return list(
-        session.scalars(
-            select(Trainer)
-            .order_by(Trainer.trainer_id)
-        )
-    )
-
-
-def get_trainer_available_slot(
-        session: Session,
-        trainer_id: int,
-        start_time: datetime,
-        end_time: datetime,
-) -> TrainerAvailability | None:
-    """Check whether availability covers the entire class."""
-
-    start_time = to_naive_utc(start_time)
-    end_time = to_naive_utc(end_time)
-
-    return session.scalar(
-        select(TrainerAvailability).where(
-            TrainerAvailability.trainer_id == trainer_id,
-            TrainerAvailability.start_time <= start_time,
-            TrainerAvailability.end_time >= end_time,
-            ).limit(1)
-    )
-
-
-def get_trainer_class_conflict(
-        session: Session,
-        trainer_id: int,
-        start_time: datetime,
-        end_time: datetime,
-        exclude_class_id: int | None = None,
-) -> GroupClass | None:
-    """Find overlapping group classes assigned to a trainer."""
-
-    start_time = to_aware_utc(start_time)
-    end_time = to_aware_utc(end_time)
-
-    query = select(GroupClass).where(
-        GroupClass.trainer_id == trainer_id,
-        GroupClass.status != "cancelled",
-        GroupClass.start_time < end_time,
-        GroupClass.end_time > start_time,
-        )
-
-    if exclude_class_id is not None:
-        query = query.where(
-            GroupClass.class_id != exclude_class_id
-        )
-
-    return session.scalar(query.limit(1))
-
-
-def get_trainer_pt_conflict(
-        session: Session,
-        trainer_id: int,
-        start_time: datetime,
-        end_time: datetime,
-) -> PTSession | None:
-    """Find overlapping personal training sessions."""
-
-    start_time = to_naive_utc(start_time)
-    end_time = to_naive_utc(end_time)
-
-    return session.scalar(
-        select(PTSession).where(
-            PTSession.trainer_id == trainer_id,
-            PTSession.status != "cancelled",
-            PTSession.start_time < end_time,
-            PTSession.end_time > start_time,
-            ).limit(1)
-    )
-
-
 def get_class_enrollment_count(
         session: Session,
         class_id: int,
@@ -354,3 +258,124 @@ def get_class_enrollment_count(
             ClassAttendance.status != "cancelled",
             )
     ) or 0
+
+def get_member_registration(
+        session: Session,
+        member_id: int,
+        class_id: int,
+) -> ClassAttendance | None:
+    """Retrieve a member's registration for a class."""
+
+    return session.scalar(
+        select(ClassAttendance).where(
+            ClassAttendance.member_id == member_id,
+            ClassAttendance.class_id == class_id,
+            )
+    )
+
+
+def get_member_class_conflict(
+        session: Session,
+        member_id: int,
+        start_time: datetime,
+        end_time: datetime,
+        exclude_class_id: int | None = None,
+) -> GroupClass | None:
+    """Find overlapping classes registered by a member."""
+
+    start_time = to_aware_utc(start_time)
+    end_time = to_aware_utc(end_time)
+
+    query = (
+        select(GroupClass)
+        .join(
+            ClassAttendance,
+            GroupClass.class_id == ClassAttendance.class_id,
+            )
+        .where(
+            ClassAttendance.member_id == member_id,
+            ClassAttendance.status == "registered",
+            GroupClass.status == "scheduled",
+            GroupClass.start_time < end_time,
+            GroupClass.end_time > start_time,
+            )
+    )
+
+    if exclude_class_id is not None:
+        query = query.where(
+            GroupClass.class_id != exclude_class_id
+        )
+
+    return session.scalar(query.limit(1))
+
+
+def get_member_pt_conflict(
+        session: Session,
+        member_id: int,
+        start_time: datetime,
+        end_time: datetime,
+) -> PTSession | None:
+    """Find overlapping personal training sessions."""
+
+    start_time = to_naive_utc(start_time)
+    end_time = to_naive_utc(end_time)
+
+    return session.scalar(
+        select(PTSession).where(
+            PTSession.member_id == member_id,
+            PTSession.status == "scheduled",
+            PTSession.start_time < end_time,
+            PTSession.end_time > start_time,
+            ).limit(1)
+    )
+
+
+def get_available_classes(
+        session: Session,
+) -> list[GroupClass]:
+    """Return upcoming classes with available spaces."""
+
+    now = datetime.now(UTC)
+
+    enrollment_count = (
+        select(func.count())
+        .select_from(ClassAttendance)
+        .where(
+            ClassAttendance.class_id == GroupClass.class_id,
+            ClassAttendance.status != "cancelled",
+            )
+        .correlate(GroupClass)
+        .scalar_subquery()
+    )
+
+    return list(
+        session.scalars(
+            select(GroupClass)
+            .where(
+                GroupClass.status == "scheduled",
+                GroupClass.start_time > now,
+                GroupClass.room_id.is_not(None),
+                GroupClass.trainer_id.is_not(None),
+                enrollment_count < GroupClass.capacity,
+                )
+            .order_by(GroupClass.start_time)
+        )
+    )
+
+
+def get_member_registrations(
+        session: Session,
+        member_id: int,
+) -> list[ClassAttendance]:
+    """Return a member's class registration history."""
+
+    return list(
+        session.scalars(
+            select(ClassAttendance)
+            .join(GroupClass)
+            .where(
+                ClassAttendance.member_id == member_id
+            )
+            .order_by(GroupClass.start_time)
+        )
+    )
