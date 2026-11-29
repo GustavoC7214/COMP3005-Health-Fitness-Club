@@ -8,13 +8,17 @@ from sqlalchemy.orm import Session
 from datetime import UTC
 
 from app.models.member import Member
+from decimal import Decimal, InvalidOperation
+
+from app.models.admin import Invoice, InvoiceItem, Payment
 
 from app.admin.admin_queries import (
-    get_member_registration,
-    get_member_class_conflict,
-    get_member_pt_conflict,
-    get_available_classes,
-    get_member_registrations,
+    get_invoice,
+    get_all_invoices,
+    get_member_invoices,
+    get_invoice_items,
+    get_invoice_payments,
+    get_outstanding_invoices,
 )
 
 from app.models.member_attendance import ClassAttendance
@@ -736,4 +740,392 @@ def view_member_registrations(
     return get_member_registrations(
         session,
         member_id,
+    )
+
+def validate_money(value) -> Decimal:
+    """Validate and convert a monetary amount."""
+
+    try:
+        amount = Decimal(str(value))
+
+        if not amount.is_finite():
+            raise ValueError("Amount must be a finite number.")
+
+        if amount <= 0:
+            raise ValueError(
+                "Amount must be greater than zero."
+            )
+
+        rounded = amount.quantize(Decimal("0.01"))
+
+        if rounded != amount:
+            raise ValueError(
+                "Amount cannot have more than two decimal places."
+            )
+
+        return rounded
+
+    except (InvalidOperation, TypeError):
+        raise ValueError("Invalid monetary amount.")
+
+
+def get_locked_invoice(
+        session: Session,
+        invoice_id: int,
+) -> Invoice:
+    """Retrieve and lock an invoice during modifications."""
+
+    invoice = session.scalar(
+        select(Invoice)
+        .where(Invoice.invoice_id == invoice_id)
+        .with_for_update()
+    )
+
+    if invoice is None:
+        raise ValueError(
+            f"Invoice {invoice_id} does not exist."
+        )
+
+    return invoice
+
+
+def calculate_invoice_total(
+        session: Session,
+        invoice_id: int,
+) -> Decimal:
+    """Calculate the total value of invoice line items."""
+
+    items = get_invoice_items(
+        session,
+        invoice_id,
+    )
+
+    return sum(
+        (
+            item.unit_price * item.quantity
+            for item in items
+        ),
+        Decimal("0.00"),
+    )
+
+
+def calculate_amount_paid(
+        session: Session,
+        invoice_id: int,
+) -> Decimal:
+    """Calculate the total of successful payments."""
+
+    payments = get_invoice_payments(
+        session,
+        invoice_id,
+    )
+
+    return sum(
+        (
+            payment.amount
+            for payment in payments
+            if payment.status == "completed"
+        ),
+        Decimal("0.00"),
+    )
+
+
+def calculate_balance_due(
+        session: Session,
+        invoice_id: int,
+) -> Decimal:
+    """Calculate the outstanding invoice balance."""
+
+    total = calculate_invoice_total(
+        session,
+        invoice_id,
+    )
+
+    paid = calculate_amount_paid(
+        session,
+        invoice_id,
+    )
+
+    return total - paid
+
+
+def update_invoice_status(
+        session: Session,
+        invoice: Invoice,
+) -> None:
+    """Update invoice status based on successful payments."""
+
+    total = calculate_invoice_total(
+        session,
+        invoice.invoice_id,
+    )
+
+    paid = calculate_amount_paid(
+        session,
+        invoice.invoice_id,
+    )
+
+    if paid == 0:
+        invoice.status = "unpaid"
+
+    elif paid >= total:
+        invoice.status = "paid"
+
+    else:
+        invoice.status = "partial"
+
+    session.flush()
+
+
+def create_invoice(
+        session: Session,
+        member_id: int,
+) -> Invoice:
+    """Generate a new invoice for an existing member."""
+
+    member = session.get(Member, member_id)
+
+    if member is None:
+        raise ValueError(
+            f"Member {member_id} does not exist."
+        )
+
+    invoice = Invoice(
+        member_id=member_id,
+        status="unpaid",
+    )
+
+    session.add(invoice)
+    session.flush()
+
+    return invoice
+
+
+def add_invoice_item(
+        session: Session,
+        invoice_id: int,
+        description: str,
+        quantity: int,
+        unit_price,
+) -> InvoiceItem:
+    """Add a charge to an existing invoice."""
+
+    invoice = get_locked_invoice(
+        session,
+        invoice_id,
+    )
+
+    if invoice.status == "paid":
+        raise ValueError(
+            "Cannot add charges to a fully paid invoice."
+        )
+
+    description = description.strip()
+
+    if not description:
+        raise ValueError(
+            "Item description cannot be empty."
+        )
+
+    if len(description) > 255:
+        raise ValueError(
+            "Description cannot exceed 255 characters."
+        )
+
+    if (
+            not isinstance(quantity, int)
+            or isinstance(quantity, bool)
+            or quantity <= 0
+    ):
+        raise ValueError(
+            "Quantity must be a positive integer."
+        )
+
+    unit_price = validate_money(unit_price)
+
+    item = InvoiceItem(
+        invoice_id=invoice_id,
+        description=description,
+        quantity=quantity,
+        unit_price=unit_price,
+    )
+
+    session.add(item)
+    session.flush()
+
+    update_invoice_status(
+        session,
+        invoice,
+    )
+
+    return item
+
+
+def record_payment(
+        session: Session,
+        invoice_id: int,
+        amount,
+        payment_method: str,
+        successful: bool = True,
+) -> Payment:
+    """Simulate and record a payment against an invoice."""
+
+    invoice = get_locked_invoice(
+        session,
+        invoice_id,
+    )
+
+    amount = validate_money(amount)
+
+    payment_method = payment_method.strip().lower()
+
+    allowed_methods = {
+        "cash",
+        "credit",
+        "debit",
+    }
+
+    if payment_method not in allowed_methods:
+        raise ValueError(
+            "Payment method must be cash, credit or debit."
+        )
+
+    if invoice.status == "paid":
+        raise ValueError(
+            "This invoice has already been fully paid."
+        )
+
+    total = calculate_invoice_total(
+        session,
+        invoice_id,
+    )
+
+    if total <= 0:
+        raise ValueError(
+            "Cannot pay an invoice without line items."
+        )
+
+    balance = calculate_balance_due(
+        session,
+        invoice_id,
+    )
+
+    if amount > balance:
+        raise ValueError(
+            f"Payment exceeds the outstanding balance "
+            f"of ${balance:.2f}."
+        )
+
+    payment = Payment(
+        invoice_id=invoice_id,
+        amount=amount,
+        payment_method=payment_method,
+        status="completed" if successful else "failed",
+    )
+
+    session.add(payment)
+    session.flush()
+
+    update_invoice_status(
+        session,
+        invoice,
+    )
+
+    return payment
+
+
+def view_invoice(
+        session: Session,
+        invoice_id: int,
+) -> dict:
+    """Return invoice details, charges and payment history."""
+
+    invoice = get_invoice(
+        session,
+        invoice_id,
+    )
+
+    if invoice is None:
+        raise ValueError(
+            f"Invoice {invoice_id} does not exist."
+        )
+
+    total = calculate_invoice_total(
+        session,
+        invoice_id,
+    )
+
+    paid = calculate_amount_paid(
+        session,
+        invoice_id,
+    )
+
+    return {
+        "invoice_id": invoice.invoice_id,
+        "member_id": invoice.member_id,
+        "created_at": invoice.created_at,
+        "status": invoice.status,
+        "total": total,
+        "amount_paid": paid,
+        "balance_due": total - paid,
+        "items": get_invoice_items(
+            session,
+            invoice_id,
+        ),
+        "payments": get_invoice_payments(
+            session,
+            invoice_id,
+        ),
+    }
+
+
+def list_invoices(
+        session: Session,
+        member_id: int | None = None,
+) -> list[Invoice]:
+    """List all invoices or invoices for a specific member."""
+
+    if member_id is None:
+        return get_all_invoices(session)
+
+    if session.get(Member, member_id) is None:
+        raise ValueError(
+            f"Member {member_id} does not exist."
+        )
+
+    return get_member_invoices(
+        session,
+        member_id,
+    )
+
+
+def list_outstanding_invoices(
+        session: Session,
+) -> list[Invoice]:
+    """List invoices with an outstanding balance."""
+
+    return [
+        invoice
+        for invoice in get_outstanding_invoices(session)
+        if calculate_balance_due(
+            session,
+            invoice.invoice_id,
+        ) > 0
+    ]
+
+
+def view_payment_history(
+        session: Session,
+        invoice_id: int,
+) -> list[Payment]:
+    """Return all successful and failed payment attempts."""
+
+    if get_invoice(session, invoice_id) is None:
+        raise ValueError(
+            f"Invoice {invoice_id} does not exist."
+        )
+
+    return get_invoice_payments(
+        session,
+        invoice_id,
     )

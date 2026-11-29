@@ -4,6 +4,7 @@ from datetime import UTC, datetime
 from sqlalchemy import func
 from app.models.member_attendance import ClassAttendance
 from app.models.trainer import Trainer, TrainerAvailability
+from app.models.admin import Invoice, InvoiceItem, Payment
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -377,5 +378,87 @@ def get_member_registrations(
                 ClassAttendance.member_id == member_id
             )
             .order_by(GroupClass.start_time)
+        )
+    )
+
+def get_invoice(
+        session: Session,
+        invoice_id: int,
+) -> Invoice | None:
+    """Retrieve an invoice by its ID."""
+
+    return session.get(Invoice, invoice_id)
+
+
+def get_all_invoices(
+        session: Session,
+) -> list[Invoice]:
+    """Retrieve all invoices."""
+
+    return list(
+        session.scalars(
+            select(Invoice)
+            .order_by(Invoice.invoice_id)
+        )
+    )
+
+
+def get_member_invoices(
+        session: Session,
+        member_id: int,
+) -> list[Invoice]:
+    """Retrieve invoices belonging to a member."""
+
+    return list(
+        session.scalars(
+            select(Invoice)
+            .where(Invoice.member_id == member_id)
+            .order_by(Invoice.invoice_id)
+        )
+    )
+
+
+def get_invoice_items(
+        session: Session,
+        invoice_id: int,
+) -> list[InvoiceItem]:
+    """Retrieve all line items for an invoice."""
+
+    return list(
+        session.scalars(
+            select(InvoiceItem)
+            .where(InvoiceItem.invoice_id == invoice_id)
+            .order_by(InvoiceItem.item_id)
+        )
+    )
+
+
+def get_invoice_payments(
+        session: Session,
+        invoice_id: int,
+) -> list[Payment]:
+    """Retrieve the payment history of an invoice."""
+
+    return list(
+        session.scalars(
+            select(Payment)
+            .where(Payment.invoice_id == invoice_id)
+            .order_by(Payment.payment_id)
+        )
+    )
+
+
+def get_outstanding_invoices(
+        session: Session,
+) -> list[Invoice]:
+    """Retrieve invoices that have not been fully paid."""
+
+    return list(
+        session.scalars(
+            select(Invoice)
+            .where(
+                Invoice.status.in_(["unpaid", "partial"])
+            )
+            .order_by(Invoice.invoice_id)
         )
     )
