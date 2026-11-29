@@ -23,8 +23,7 @@ def test_upcoming_sessions_use_real_trainer_orm(m1_session, m1_engine):
         connection.execute(
             text("CREATE EXTENSION IF NOT EXISTS btree_gist WITH SCHEMA public")
         )
-    trainer.__table__.create(m1_engine)
-    pt.__table__.create(m1_engine)
+
     member = register_member(
         m1_session,
         first_name="A",

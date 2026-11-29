@@ -40,12 +40,19 @@ def test_main_menu_trainer_role():
     mock_member.assert_not_called()
 
 
-def test_main_menu_admin_placeholder(capsys):
-    """The admin role remains unavailable until integrated."""
-    with patch("builtins.input", side_effect=["3", "0"]):
+def test_main_menu_admin_role():
+    """Option three opens the administrative menu."""
+    with (
+        patch("builtins.input", side_effect=["3", "0"]),
+        patch("main.run_admin_cli") as mock_admin,
+        patch("main.run_member_cli") as mock_member,
+        patch("main.run_trainer_cli") as mock_trainer,
+    ):
         run_main_menu()
 
-    assert "Administrative management is not yet integrated." in capsys.readouterr().out
+    mock_admin.assert_called_once_with()
+    mock_member.assert_not_called()
+    mock_trainer.assert_not_called()
 
 
 def test_main_menu_invalid_option(capsys):

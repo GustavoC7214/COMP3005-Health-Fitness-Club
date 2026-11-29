@@ -10,6 +10,7 @@ from sqlalchemy import CheckConstraint, Index, create_engine, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+import app.models
 from app.database.base import Base
 from app.models.member import FitnessGoal, HealthMetric, Member
 from app.models.trainer import PTSession, Trainer, TrainerAvailability
@@ -49,7 +50,7 @@ def test_availability_foreign_key():
 
 
 def test_pt_session_foreign_keys():
-    """PT sessions must reference trainers and members."""
+    """PT sessions must reference trainers, members and rooms."""
     foreign_keys = {
         str(foreign_key.target_fullname)
         for foreign_key in PTSession.__table__.foreign_keys
@@ -58,6 +59,7 @@ def test_pt_session_foreign_keys():
     assert foreign_keys == {
         "trainers.trainer_id",
         "members.member_id",
+        "rooms.room_id",
     }
 
 
@@ -249,14 +251,6 @@ def db_session():
 
         Base.metadata.create_all(
             bind=engine,
-            tables=[
-                Member.__table__,
-                FitnessGoal.__table__,
-                HealthMetric.__table__,
-                Trainer.__table__,
-                TrainerAvailability.__table__,
-                PTSession.__table__,
-            ],
             checkfirst=False,
         )
 
