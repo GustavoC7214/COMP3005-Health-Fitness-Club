@@ -107,9 +107,6 @@ def main() -> int:
         ):
             run_main_menu()
 
-        if not args.init_db and not args.seed_demo:
-            run_main_menu()
-
         return 0
 
     except (SQLAlchemyError, ValueError):
