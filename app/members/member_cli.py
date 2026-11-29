@@ -1,4 +1,4 @@
-"""Member-only CLI: four operations with profile/goal and health submenus."""
+"""Member CLI for profile, health, dashboard and group class registration."""
 
 import os
 
@@ -15,6 +15,13 @@ from app.members.member_service import (
     register_member,
     update_fitness_goal,
     update_profile,
+)
+
+from app.admin.admin_service import (
+    list_available_classes,
+    register_for_class,
+    cancel_class_registration,
+    view_member_registrations,
 )
 
 
@@ -158,6 +165,141 @@ def _dashboard(session, integrations):
     for note in dashboard.integration_notes:
         print(note)
 
+def _group_classes(session):
+    """Allow members to register for and cancel group classes."""
+
+    print("\n=== Group Class Registration ===")
+    print("1. View available classes")
+    print("2. Register for a class")
+    print("3. Cancel class registration")
+    print("4. View my registrations")
+    print("0. Return to member menu")
+
+    choice = input("Select an action: ").strip()
+
+    if choice == "0":
+        return None
+
+    if choice == "1":
+
+        classes = list_available_classes(session)
+
+        if not classes:
+            print("No available group classes.")
+            return None
+
+        for group_class in classes:
+            print(
+                f"\nClass {group_class.class_id}: "
+                f"{group_class.name}"
+            )
+            print(f"Trainer ID: {group_class.trainer_id}")
+            print(f"Room ID: {group_class.room_id}")
+            print(f"Capacity: {group_class.capacity}")
+            print(f"Start: {group_class.start_time}")
+            print(f"End: {group_class.end_time}")
+
+        return None
+
+    if choice == "2":
+
+        member_id = _id()
+
+        classes = list_available_classes(session)
+
+        if not classes:
+            print("No available group classes.")
+            return None
+
+        for group_class in classes:
+            print(
+                f"Class {group_class.class_id}: "
+                f"{group_class.name} | "
+                f"{group_class.start_time}"
+            )
+
+        class_id = _id("Class ID: ")
+
+        registration = register_for_class(
+            session,
+            member_id,
+            class_id,
+        )
+
+        return (
+            f"Member {registration.member_id} successfully "
+            f"registered for class {registration.class_id}."
+        )
+
+    if choice == "3":
+
+        member_id = _id()
+
+        registrations = view_member_registrations(
+            session,
+            member_id,
+        )
+
+        active_registrations = [
+            registration
+            for registration in registrations
+            if registration.status == "registered"
+        ]
+
+        if not active_registrations:
+            print("No active class registrations.")
+            return None
+
+        for registration in active_registrations:
+            print(
+                f"Class {registration.class_id}: "
+                f"{registration.group_class.name} | "
+                f"{registration.group_class.start_time}"
+            )
+
+        class_id = _id("Class ID to cancel: ")
+
+        cancel_class_registration(
+            session,
+            member_id,
+            class_id,
+        )
+
+        return (
+            f"Registration for class {class_id} "
+            f"cancelled successfully."
+        )
+
+    if choice == "4":
+
+        member_id = _id()
+
+        registrations = view_member_registrations(
+            session,
+            member_id,
+        )
+
+        if not registrations:
+            print("No class registrations found.")
+            return None
+
+        for registration in registrations:
+
+            group_class = registration.group_class
+
+            print(
+                f"\nClass {registration.class_id}: "
+                f"{group_class.name}"
+            )
+            print(f"Start: {group_class.start_time}")
+            print(f"End: {group_class.end_time}")
+            print(f"Class status: {group_class.status}")
+            print(f"Registration status: {registration.status}")
+            print(f"Recorded at: {registration.recorded_at}")
+
+        return None
+
+    raise ValueError("Select a listed group class action.")
 
 def run_member_cli(*, integrations: DashboardIntegrations | None = None):
     integrations = integrations or DashboardIntegrations(
@@ -170,14 +312,15 @@ def run_member_cli(*, integrations: DashboardIntegrations | None = None):
             "2. Profile Management\n"
             "3. Health History\n"
             "4. Member Dashboard\n"
+            "5. Group Class Registration\n"
             "0. Return to main menu"
         )
         try:
             choice = input("Select an operation: ").strip()
             if choice == "0":
                 return
-            if choice not in {"1", "2", "3", "4"}:
-                print("Select 0, 1, 2, 3, or 4.")
+            if choice not in {"1", "2", "3", "4", "5"}:
+                print("Select 0, 1, 2, 3, 4, or 5.")
                 continue
             message = None
             with get_db_session() as session:
@@ -187,8 +330,10 @@ def run_member_cli(*, integrations: DashboardIntegrations | None = None):
                     message = _profile(session)
                 elif choice == "3":
                     message = _health(session)
-                else:
+                elif choice == "4":
                     _dashboard(session, integrations)
+                elif choice == "5":
+                    message = _group_classes(session)
             # Only report writes as successful AFTER the shared context commits.
             if message:
                 print(message)
