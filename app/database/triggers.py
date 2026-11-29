@@ -36,9 +36,9 @@ DECLARE
         RAISE EXCEPTION 'Group class does not exist.';
                           END IF;
 
-    IF class_status <> 'scheduled' THEN
+    IF NEW.status = 'registered' AND class_status <> 'scheduled' THEN
         RAISE EXCEPTION 'Class is not open for registration.';
-                          END IF;
+    END IF;
 
                           SELECT COUNT(*)
                           INTO current_enrollment
