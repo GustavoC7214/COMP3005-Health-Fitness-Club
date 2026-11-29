@@ -6,6 +6,7 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from app.members.member_cli import run_member_cli
 from app.trainers.trainer_cli import run_trainer_cli
+from app.admin.admin_cli import run_admin_cli
 
 
 def show_main_menu() -> None:
@@ -36,7 +37,7 @@ def run_main_menu() -> None:
                 run_trainer_cli()
 
             elif choice == "3":
-                print("Administrative management is not yet integrated.")
+                run_admin_cli()
 
             else:
                 print("Invalid option.")
@@ -55,7 +56,7 @@ def main() -> int:
     parser.add_argument(
         "--init-db",
         action="store_true",
-        help="Create registered ORM tables and dashboard view",
+        help="Create registered ORM tables, views and triggers",
     )
 
     parser.add_argument(
