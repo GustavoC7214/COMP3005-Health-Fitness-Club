@@ -1,238 +1,276 @@
-# Trainer Management Module
+# Trainer Management and Scheduling Module
 
 ## 1. Overview
 
-The Trainer Management Module is responsible for trainer availability, personal training session scheduling, trainer schedules, and assigned-member lookup within the Health and Fitness Club Management System.
+The Trainer Management and Scheduling module provides
+trainer availability management, personal training
+session scheduling, combined trainer schedules, and
+read-only access to assigned member information.
 
-The module uses Python, SQLAlchemy ORM, and PostgreSQL. Trainer operations are accessible through the application's main command-line interface.
+The module integrates with the Member Management and
+Administrative Management modules using SQLAlchemy ORM
+and PostgreSQL.
 
 ## 2. Database Entities
 
-### Trainer
+The trainer module implements three primary entities:
 
-Stores trainer information.
+- Trainer
+- TrainerAvailability
+- PTSession
 
-- `trainer_id` — Primary key
-- `first_name` — Trainer's first name
-- `last_name` — Trainer's last name
-- `email` — Unique email address
-- `specialization` — Area of expertise
+The module also integrates with:
 
-### TrainerAvailability
+- Member
+- FitnessGoal
+- HealthMetric
+- GroupClass
+- ClassAttendance
+- Room
 
-Stores time intervals during which trainers are available.
+## 3. Database Relationships
 
-- `availability_id` — Primary key
-- `trainer_id` — Foreign key referencing Trainer
-- `start_time` — Availability start
-- `end_time` — Availability end
+- A trainer can have multiple availability intervals.
+- A trainer can conduct multiple personal training sessions.
+- A member can book multiple personal training sessions.
+- A room can accommodate multiple non-overlapping sessions.
+- A trainer can conduct multiple group fitness classes.
+- A member can have multiple fitness goals.
+- A member can have multiple health metric records.
 
-### PTSession
-
-Stores personal training appointments.
-
-- `session_id` — Primary key
-- `trainer_id` — Foreign key referencing Trainer
-- `member_id` — Foreign key referencing Member
-- `start_time` — Appointment start
-- `end_time` — Appointment end
-- `status` — Scheduled, completed, or cancelled
-
-## 3. Entity Relationships
-
-- One trainer can define multiple availability intervals.
-- One trainer can conduct multiple personal training sessions.
-- One member can book multiple personal training sessions.
-- Each personal training session belongs to one trainer and one member.
-
-## 4. Implemented Operations
+## 4. Supported Operations
 
 ### Trainer Availability
 
-- Add trainer availability.
-- View trainer availability.
-- Reject overlapping availability intervals.
+- Add trainer availability intervals.
+- View existing availability intervals.
 - Reject invalid time intervals.
-- Allow adjacent availability intervals.
+- Reject overlapping availability intervals.
 
-### Personal Training Scheduling
+### Personal Training Sessions
 
-- Book a personal training session.
-- Reschedule an existing scheduled session.
-- Cancel a scheduled session.
-- Prevent overlapping scheduled sessions for the same trainer or member.
-- Reject bookings outside the trainer's available hours.
-- Preserve cancelled booking records.
-- Allow adjacent appointments.
+- Book personal training sessions.
+- Select a configured room during booking.
+- Reschedule existing sessions.
+- Cancel scheduled sessions.
+- Validate trainer availability.
+- Validate member and trainer existence.
+- Validate room existence and capacity.
+- Prevent conflicting trainer, member, and room bookings.
 
 ### Trainer Schedule
 
 - Retrieve scheduled personal training sessions.
-- Display appointments chronologically.
-- Represent PT sessions and group classes using a shared schedule-entry structure.
-- Correctly sort timezone-aware and timezone-naive timestamps.
-- Display scheduling timestamps explicitly in UTC.
+- Retrieve scheduled group fitness classes.
+- Combine both activity types into one chronological schedule.
+- Display room assignments.
+- Exclude cancelled and completed activities.
 
-Group-class database retrieval remains pending administrative-module integration.
+### Assigned Member Information
 
-### Assigned-Member Lookup
+- Retrieve members with scheduled PT sessions
+  assigned to the selected trainer.
+- Search members by name using case-insensitive matching.
+- Display the latest recorded health metrics.
+- Display active fitness goals.
+- Provide read-only access to member information.
+- Exclude members without a scheduled session
+  assigned to the selected trainer.
 
-- Retrieve members assigned to a trainer through scheduled PT sessions.
-- Search assigned members by first name, last name, or full name.
-- Perform case-insensitive searches.
-- Treat SQL wildcard characters as literal search characters.
-- Prevent duplicate members in search results.
-- Retrieve the latest recorded health metric.
-- Retrieve current active fitness goals.
-- Provide read-only access to member health information.
-- Restrict query results to members assigned to the selected trainer.
+## 5. Database Integrity
 
-Assignment filtering is based on the selected trainer ID. The CLI does not independently authenticate trainer identities.
+The module uses PostgreSQL constraints and application-level
+validation to maintain scheduling integrity.
 
-### Member Dashboard Integration
+Database-level mechanisms include:
 
-Scheduled PT sessions are accessible through the member dashboard.
+- Primary keys.
+- Foreign keys.
+- Unique constraints.
+- Check constraints.
+- PostgreSQL exclusion constraints.
+- Scheduling indexes.
+- The btree_gist PostgreSQL extension.
 
-The dashboard displays upcoming appointments belonging to the selected member and excludes cancelled, completed, past, and unrelated appointments.
+Exclusion constraints prevent overlapping trainer
+availability intervals and overlapping scheduled PT
+sessions for the same trainer or member.
 
-The integration uses the shared SQLAlchemy ORM models rather than duplicate member or trainer entities.
+Application-level validation prevents conflicts between
+personal training sessions and group fitness classes,
+including shared room conflicts.
 
-## 5. Database Constraints
+## 6. Transaction Management
 
-The module uses PostgreSQL and SQLAlchemy constraints to maintain scheduling integrity.
+SQLAlchemy transactions are used for database operations.
 
-- Primary keys uniquely identify records.
-- Foreign keys maintain trainer and member references.
-- Check constraints enforce valid time intervals.
-- Session status is restricted to supported values.
-- PostgreSQL exclusion constraints prevent overlapping trainer availability.
-- Exclusion constraints prevent overlapping scheduled PT sessions for trainers and members.
-- Indexes support availability and session lookup by trainer, member, and start time.
+Row-level locking coordinates scheduling operations
+involving trainers, members, PT sessions, and rooms.
 
-The PostgreSQL `btree_gist` extension is required for the exclusion constraints.
+Concurrent PT room booking was verified using independent
+PostgreSQL transactions.
 
-## 6. Timestamp Convention
+When two different trainers and members attempt to reserve
+the same room for overlapping sessions, one booking succeeds
+and the other is rejected.
 
-Trainer availability and personal training session timestamps use UTC.
+This verification covers concurrent PT room booking.
+It does not establish concurrency safety for every
+administrative scheduling operation.
 
-The existing PostgreSQL timestamp columns store naive UTC values without timezone information.
+## 7. Timestamp Convention
 
-The scheduling service interprets naive datetime inputs as UTC and converts timezone-aware inputs to UTC before removing timezone information for database storage.
+All scheduling inputs are interpreted as UTC.
 
-Timestamp normalization occurs before interval validation, availability checks, conflict detection, and database insertion or updates.
+Trainer availability and PT session timestamps are stored
+as timezone-naive UTC values.
 
-The trainer CLI explicitly requests UTC input and labels scheduling output as UTC.
+Group class timestamps are stored as timezone-aware values.
 
-The shared schedule representation supports chronological comparisons between naive UTC timestamps and timezone-aware timestamps.
+Schedule construction normalizes timestamps for comparison,
+allowing both activity types to be sorted correctly.
 
-The member dashboard requires the following environment configuration:
+The PT_SESSION_TIMEZONE environment variable must be set
+to UTC for member dashboard integration.
 
-```dotenv
-PT_SESSION_TIMEZONE=UTC
-```
+## 8. Module Integration
 
-This setting is included in `.env.example`.
+### Member Management Integration
 
-Existing database timestamps are not automatically converted. Any historical records created using another timezone convention require separate migration or correction.
+The trainer module uses actual member records, fitness goals,
+and health metrics.
 
-## 7. Implementation Structure
+Scheduled PT sessions appear in the member dashboard.
 
-- `app/models/trainer.py` — SQLAlchemy ORM models.
-- `app/trainers/trainer_service.py` — Scheduling and member-lookup business logic.
-- `app/trainers/trainer_cli.py` — Trainer command-line interface.
-- `app/trainers/schedule.py` — Shared schedule representation and timestamp normalization.
-- `app/database/init_db.py` — Shared ORM schema initialization.
-- `main.py` — Main application and role-menu navigation.
-- `tests/test_trainers.py` — PostgreSQL-backed database and service tests.
-- `tests/test_trainer_cli.py` — CLI tests.
-- `tests/test_trainer_schedule.py` — Schedule and timestamp tests.
-- `tests/test_member_trainer_integration.py` — Member dashboard integration tests.
+Rescheduling updates the appointment displayed in the
+member dashboard.
 
-## 8. Testing
+Cancelled PT sessions are excluded from upcoming sessions.
 
-The trainer module includes automated tests covering:
+### Administrative Management Integration
 
-- ORM models, relationships, constraints, and indexes.
-- Availability creation and overlap prevention.
-- PT booking, rescheduling, and cancellation.
-- Trainer and member scheduling conflicts.
-- Assigned-member search and result isolation.
-- Latest health metrics and active fitness goals.
-- CLI input validation and output.
-- Mixed-timezone schedule ordering.
-- UTC timestamp normalization.
-- PostgreSQL timestamp persistence.
-- Conflict detection across different timezone representations.
+The trainer module uses administrative room records and
+shared room booking validation.
 
-PostgreSQL-backed tests use isolated schemas to avoid modifying application data.
+PT bookings are checked against existing group classes
+and personal training sessions.
 
-Set `TEST_DATABASE_URL` to a dedicated PostgreSQL test database before running the tests.
+The combined trainer schedule displays both personal
+training sessions and group fitness classes.
 
-```bash
-python -m pytest tests/test_trainers.py \
-    tests/test_trainer_cli.py \
-    tests/test_trainer_schedule.py -v
-```
+## 9. File Structure
 
-Run the complete project test suite with:
+app/models/trainer.py
+    Trainer ORM models and database constraints.
 
-```bash
-python -m pytest tests/ -q -rs
-```
+app/trainers/trainer_service.py
+    Trainer availability and PT scheduling operations.
 
-Code quality is checked using Ruff:
+app/trainers/trainer_queries.py
+    Group class schedule retrieval.
 
-```bash
-python -m ruff check .
-python -m ruff format --check .
-```
+app/trainers/schedule.py
+    Combined schedule construction and UTC normalization.
 
-## 9. Running the Application
+app/trainers/trainer_cli.py
+    Trainer management command-line interface.
 
-Configure PostgreSQL connection settings in `.env` and initialize the shared database:
+tests/test_trainers.py
+    Trainer backend and database integrity tests.
 
-```bash
-python main.py --init-db
-```
+tests/test_trainer_cli.py
+    Trainer CLI tests.
+
+tests/test_trainer_schedule.py
+    Schedule construction and timestamp tests.
+
+tests/test_scheduling_integration.py
+    Cross-module and concurrent scheduling tests.
+
+## 10. Testing
+
+The trainer implementation includes:
+
+- 54 trainer backend tests.
+- 18 trainer CLI tests.
+- 16 trainer schedule tests.
+- 9 cross-module scheduling integration tests.
+
+Total: 97 trainer-related tests.
+
+The complete project regression suite reported:
+
+- 275 passed.
+- 0 failed.
+- 2 skipped.
+
+The skipped tests are optional PostgreSQL checks that
+require the PG_SINGLE_BIN environment variable.
+
+The concurrent room booking test also passed five
+additional independent executions.
+
+All Ruff checks passed for the trainer implementation
+and its associated test files.
+
+## 11. Running the Application
+
+Activate the virtual environment:
+
+    source .venv/bin/activate
+
+Initialize the configured PostgreSQL database:
+
+    python main.py --init-db
+
+Populate demonstration records:
+
+    python main.py --seed-demo
+    python main.py --seed-admin-demo
 
 Launch the application:
 
-```bash
-python main.py
-```
+    python main.py
 
 Select option 2 to access Trainer Management.
 
-The trainer menu provides seven operations:
+## 12. Live Demonstration Results
+
+The following operations were successfully verified
+against a freshly initialized PostgreSQL database:
 
 1. Add trainer availability.
 2. View trainer availability.
-3. Book personal training session.
-4. Reschedule personal training session.
-5. Cancel personal training session.
-6. View trainer schedule.
-7. View assigned members.
+3. Reject overlapping availability.
+4. Book a PT session with a room assignment.
+5. View the combined trainer schedule.
+6. Reject a conflicting PT booking.
+7. Search assigned members and view health information.
+8. Reschedule a PT session.
+9. Verify the updated session in the member dashboard.
+10. Cancel the PT session.
 
-Option 0 returns to the main application menu.
+## 13. Scope and Limitations
 
-## 10. Remaining Integration Work
+The application uses role-specific command-line menus.
 
-The following tasks require coordination with the administrative-module developer:
+Trainer information access is scoped by the selected
+trainer ID rather than authenticated user accounts.
 
-1. Retrieve group fitness classes assigned to a trainer.
-2. Include retrieved group classes in the combined trainer schedule.
-3. Implement room assignment for personal training sessions.
-4. Prevent room conflicts between personal training sessions and group classes.
-5. Coordinate scheduling constraints across personal training sessions and group classes.
-6. Confirm the shared UTC timestamp convention.
-7. Perform final integration testing after the administrative module is merged.
+The PT booking service supports optional room assignments
+for compatibility with existing integrations, while the
+trainer CLI requires room selection.
 
-## 11. Current Status
+Room conflict protection is implemented through shared
+service validation and transaction locking.
 
-The trainer-management functionality and member-module integration are implemented.
+Concurrent administrative class updates have not been
+exhaustively verified.
 
-Live PostgreSQL verification has confirmed availability creation, PT booking, trainer schedule retrieval, assigned-member lookup, health metric retrieval, fitness-goal retrieval, and member dashboard integration.
+## 14. Implementation Status
 
-Administrative scheduling and room integration remain pending.
+The assigned trainer management and scheduling functionality
+has been implemented, integrated, and tested.
 
-The shared schedule representation and timestamp normalization utilities are prepared for administrative-module integration.
+The module is ready for final repository review and
+project submission preparation.
