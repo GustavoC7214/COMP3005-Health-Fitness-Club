@@ -10,10 +10,13 @@ from sqlalchemy import CheckConstraint, Index, create_engine, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-import app.models
 from app.database.base import Base
+from app.models.admin import Room
 from app.models.member import FitnessGoal, HealthMetric, Member
+from app.models.member_attendance import GroupClass
 from app.models.trainer import PTSession, Trainer, TrainerAvailability
+from app.trainers.schedule import build_trainer_schedule
+from app.trainers.trainer_queries import get_trainer_group_classes
 from app.trainers.trainer_service import (
     add_trainer_availability,
     book_pt_session,
@@ -1214,3 +1217,280 @@ def test_reject_invalid_interval_after_timezone_normalization(db_session, traine
             datetime(2026, 11, 27, 10, tzinfo=eastern),
             datetime(2026, 11, 27, 14, tzinfo=UTC),
         )
+
+
+def test_get_trainer_group_classes(db_session, trainer):
+    """Retrieve only scheduled classes belonging to the selected trainer."""
+    room = Room(name="Yoga Studio", capacity=20)
+    db_session.add(room)
+    db_session.flush()
+
+    other_trainer = Trainer(
+        first_name="Jordan",
+        last_name="Smith",
+        email="jordan.smith@example.com",
+        specialization="Yoga",
+    )
+
+    db_session.add(other_trainer)
+    db_session.flush()
+
+    start = datetime(2026, 12, 10, 9, tzinfo=UTC)
+
+    scheduled = GroupClass(
+        name="Morning Yoga",
+        trainer_id=trainer.trainer_id,
+        room_id=room.room_id,
+        capacity=10,
+        start_time=start,
+        end_time=start + timedelta(hours=1),
+        status="scheduled",
+    )
+
+    cancelled = GroupClass(
+        name="Cancelled Yoga",
+        trainer_id=trainer.trainer_id,
+        room_id=room.room_id,
+        capacity=10,
+        start_time=start + timedelta(hours=1),
+        end_time=start + timedelta(hours=2),
+        status="cancelled",
+    )
+
+    completed = GroupClass(
+        name="Completed Yoga",
+        trainer_id=trainer.trainer_id,
+        room_id=room.room_id,
+        capacity=10,
+        start_time=start - timedelta(days=30),
+        end_time=start - timedelta(days=30) + timedelta(hours=1),
+        status="completed",
+    )
+
+    other_class = GroupClass(
+        name="Other Trainer Yoga",
+        trainer_id=other_trainer.trainer_id,
+        room_id=room.room_id,
+        capacity=10,
+        start_time=start + timedelta(hours=3),
+        end_time=start + timedelta(hours=4),
+        status="scheduled",
+    )
+
+    db_session.add_all([scheduled, cancelled, completed, other_class])
+    db_session.flush()
+
+    result = get_trainer_group_classes(
+        db_session,
+        trainer.trainer_id,
+    )
+
+    assert len(result) == 1
+    assert result[0].entry_type == "group_class"
+    assert result[0].entry_id == scheduled.class_id
+    assert result[0].description == (f"Morning Yoga, Room {room.room_id}")
+    assert result[0].start_time == start
+
+
+def test_get_trainer_group_classes_empty(db_session, trainer):
+    """A trainer without classes should receive an empty list."""
+    result = get_trainer_group_classes(
+        db_session,
+        trainer.trainer_id,
+    )
+
+    assert result == []
+
+
+def test_combined_trainer_schedule(db_session, trainer, member):
+    """Combine actual database bookings in chronological UTC order."""
+    room = Room(name="Training Studio", capacity=20)
+    db_session.add(room)
+    db_session.flush()
+
+    start = datetime(2026, 12, 10, 9)
+
+    add_trainer_availability(
+        db_session,
+        trainer.trainer_id,
+        start,
+        start + timedelta(hours=5),
+    )
+
+    booking = book_pt_session(
+        db_session,
+        member,
+        trainer.trainer_id,
+        start + timedelta(hours=2),
+        start + timedelta(hours=3),
+    )
+
+    booking.room_id = room.room_id
+
+    group_class = GroupClass(
+        name="Morning Fitness",
+        trainer_id=trainer.trainer_id,
+        room_id=room.room_id,
+        capacity=10,
+        start_time=start.replace(tzinfo=UTC),
+        end_time=(start + timedelta(hours=1)).replace(tzinfo=UTC),
+        status="scheduled",
+    )
+
+    db_session.add(group_class)
+    db_session.flush()
+
+    pt_sessions = get_trainer_schedule(
+        db_session,
+        trainer.trainer_id,
+    )
+
+    group_classes = get_trainer_group_classes(
+        db_session,
+        trainer.trainer_id,
+    )
+
+    result = build_trainer_schedule(
+        pt_sessions,
+        group_classes,
+    )
+
+    assert len(result) == 2
+
+    assert result[0].entry_type == "group_class"
+    assert result[0].entry_id == group_class.class_id
+    assert result[0].description == (f"Morning Fitness, Room {room.room_id}")
+
+    assert result[1].entry_type == "pt_session"
+    assert result[1].entry_id == booking.session_id
+    assert result[1].description == (f"Member {member}, Room {room.room_id}")
+
+
+def test_book_pt_session_with_room(db_session, trainer, member):
+    """A PT booking should store its selected room."""
+    room = Room(name="Personal Training Studio", capacity=10)
+    db_session.add(room)
+    db_session.flush()
+
+    start = datetime(2026, 12, 15, 9)
+
+    add_trainer_availability(
+        db_session,
+        trainer.trainer_id,
+        start,
+        start + timedelta(hours=4),
+    )
+
+    booking = book_pt_session(
+        db_session,
+        member,
+        trainer.trainer_id,
+        start,
+        start + timedelta(hours=1),
+        room_id=room.room_id,
+    )
+
+    assert booking.session_id is not None
+    assert booking.room_id == room.room_id
+    assert booking.status == "scheduled"
+
+    db_session.refresh(booking)
+
+    assert booking.room_id == room.room_id
+
+
+def test_reject_pt_booking_with_nonexistent_room(db_session, trainer, member):
+    """PT bookings must reference an existing room."""
+    start = datetime(2026, 12, 15, 9)
+
+    add_trainer_availability(
+        db_session,
+        trainer.trainer_id,
+        start,
+        start + timedelta(hours=4),
+    )
+
+    with pytest.raises(ValueError, match="does not exist"):
+        book_pt_session(
+            db_session,
+            member,
+            trainer.trainer_id,
+            start,
+            start + timedelta(hours=1),
+            room_id=999999,
+        )
+
+    assert get_trainer_schedule(db_session, trainer.trainer_id) == []
+
+
+def test_reject_pt_booking_with_insufficient_room_capacity(db_session, trainer, member):
+    """A PT room must accommodate the trainer and member."""
+    room = Room(name="Small Room", capacity=1)
+    db_session.add(room)
+    db_session.flush()
+
+    start = datetime(2026, 12, 15, 9)
+
+    add_trainer_availability(
+        db_session,
+        trainer.trainer_id,
+        start,
+        start + timedelta(hours=4),
+    )
+
+    with pytest.raises(ValueError, match="capacity"):
+        book_pt_session(
+            db_session,
+            member,
+            trainer.trainer_id,
+            start,
+            start + timedelta(hours=1),
+            room_id=room.room_id,
+        )
+
+    assert get_trainer_schedule(db_session, trainer.trainer_id) == []
+
+
+def test_cancelled_pt_session_releases_room(db_session, trainer, member):
+    """A cancelled appointment should not reserve its room."""
+    room = Room(name="Training Room", capacity=10)
+    db_session.add(room)
+    db_session.flush()
+
+    start = datetime(2026, 12, 15, 9)
+    end = start + timedelta(hours=1)
+
+    add_trainer_availability(
+        db_session,
+        trainer.trainer_id,
+        start,
+        start + timedelta(hours=4),
+    )
+
+    first_booking = book_pt_session(
+        db_session,
+        member,
+        trainer.trainer_id,
+        start,
+        end,
+        room_id=room.room_id,
+    )
+
+    cancel_pt_session(
+        db_session,
+        first_booking.session_id,
+    )
+
+    second_booking = book_pt_session(
+        db_session,
+        member,
+        trainer.trainer_id,
+        start,
+        end,
+        room_id=room.room_id,
+    )
+
+    assert first_booking.status == "cancelled"
+    assert second_booking.status == "scheduled"
+    assert second_booking.room_id == room.room_id
+    assert first_booking.session_id != second_booking.session_id

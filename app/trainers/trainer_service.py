@@ -6,8 +6,8 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from app.admin.admin_queries import (
-    get_trainer_class_conflict,
     get_member_class_conflict,
+    get_trainer_class_conflict,
 )
 from app.admin.admin_service import validate_room_booking
 from app.members.member_queries import member_goals
@@ -76,8 +76,9 @@ def book_pt_session(
     trainer_id: int,
     start_time: datetime,
     end_time: datetime,
+    room_id: int | None = None,
 ) -> PTSession:
-    """Book a PT session within a trainer's available hours."""
+    """Book a PT session within a trainer's availability and room capacity."""
     start_time = to_naive_utc(start_time)
     end_time = to_naive_utc(end_time)
 
@@ -91,7 +92,10 @@ def book_pt_session(
     if trainer is None:
         raise ValueError(f"Trainer {trainer_id} does not exist.")
 
-    member = session.get(Member, member_id)
+    # Coordinate PT bookings with member class registration.
+    member = session.scalar(
+        select(Member).where(Member.member_id == member_id).with_for_update()
+    )
 
     if member is None:
         raise ValueError(f"Member {member_id} does not exist.")
@@ -132,19 +136,28 @@ def book_pt_session(
         raise ValueError("The member already has a booking at this time.")
 
     # Check conflicts with group classes.
-    if get_trainer_class_conflict(
-        session, trainer_id, start_time, end_time
-    ) is not None:
+    if (
+        get_trainer_class_conflict(session, trainer_id, start_time, end_time)
+        is not None
+    ):
         raise ValueError("The trainer already has a group class at this time.")
 
-    if get_member_class_conflict(
-        session, member_id, start_time, end_time
-    ) is not None:
+    if get_member_class_conflict(session, member_id, start_time, end_time) is not None:
         raise ValueError("The member already has a group class at this time.")
+
+    if room_id is not None:
+        validate_room_booking(
+            session=session,
+            room_id=room_id,
+            start_time=start_time,
+            end_time=end_time,
+            required_capacity=2,
+        )
 
     booking = PTSession(
         member_id=member_id,
         trainer_id=trainer_id,
+        room_id=room_id,
         start_time=start_time,
         end_time=end_time,
         status="scheduled",
@@ -169,7 +182,12 @@ def reschedule_pt_session(
     if new_start_time >= new_end_time:
         raise ValueError("End time must be after start time.")
 
-    booking = session.get(PTSession, session_id)
+    booking = session.scalar(
+        select(PTSession)
+        .where(PTSession.session_id == session_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
     if booking is None:
         raise ValueError(f"PT session {session_id} does not exist.")
 
@@ -218,14 +236,20 @@ def reschedule_pt_session(
         raise ValueError("The member already has a booking at this time.")
 
     # Check conflicts with group classes and the assigned room.
-    if get_trainer_class_conflict(
-        session, booking.trainer_id, new_start_time, new_end_time
-    ) is not None:
+    if (
+        get_trainer_class_conflict(
+            session, booking.trainer_id, new_start_time, new_end_time
+        )
+        is not None
+    ):
         raise ValueError("The trainer already has a group class at this time.")
 
-    if get_member_class_conflict(
-        session, booking.member_id, new_start_time, new_end_time
-    ) is not None:
+    if (
+        get_member_class_conflict(
+            session, booking.member_id, new_start_time, new_end_time
+        )
+        is not None
+    ):
         raise ValueError("The member already has a group class at this time.")
 
     if booking.room_id is not None:
@@ -247,7 +271,12 @@ def reschedule_pt_session(
 
 def cancel_pt_session(session: Session, session_id: int) -> PTSession:
     """Cancel an existing scheduled PT session."""
-    booking = session.get(PTSession, session_id)
+    booking = session.scalar(
+        select(PTSession)
+        .where(PTSession.session_id == session_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
 
     if booking is None:
         raise ValueError(f"PT session {session_id} does not exist.")

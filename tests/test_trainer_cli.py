@@ -98,14 +98,23 @@ def test_add_availability_menu(capsys):
 
 
 def test_book_pt_session_menu(capsys):
-    """Option three should call the booking service."""
+    """Option three books a PT session with a selected room."""
     fake_session = object()
 
     @contextmanager
     def fake_db_session():
         yield fake_session
 
-    booking = SimpleNamespace(session_id=21)
+    booking = SimpleNamespace(
+        session_id=21,
+        room_id=3,
+    )
+
+    room = SimpleNamespace(
+        room_id=3,
+        name="Training Studio",
+        capacity=10,
+    )
 
     with (
         patch(
@@ -116,6 +125,7 @@ def test_book_pt_session_menu(capsys):
                 "10",
                 "2026-11-17 10:00",
                 "2026-11-17 11:00",
+                "3",
                 "0",
             ],
         ),
@@ -124,11 +134,17 @@ def test_book_pt_session_menu(capsys):
             side_effect=fake_db_session,
         ),
         patch(
+            "app.trainers.trainer_cli.list_rooms",
+            return_value=[room],
+        ) as mock_rooms,
+        patch(
             "app.trainers.trainer_cli.book_pt_session",
             return_value=booking,
         ) as mock_book,
     ):
         run_trainer_cli()
+
+    mock_rooms.assert_called_once_with(fake_session)
 
     mock_book.assert_called_once_with(
         fake_session,
@@ -136,9 +152,15 @@ def test_book_pt_session_menu(capsys):
         5,
         datetime(2026, 11, 17, 10),
         datetime(2026, 11, 17, 11),
+        room_id=3,
     )
 
-    assert "PT session 21 booked." in capsys.readouterr().out
+    output = capsys.readouterr().out
+
+    assert "PT session 21 booked." in output
+    assert "Training Studio" in output
+    assert "Capacity: 10" in output
+    assert "Assigned room: 3" in output
 
 
 def test_invalid_trainer_id(capsys):
@@ -254,42 +276,6 @@ def test_cancel_pt_session_menu(capsys):
     assert "PT session 21 cancelled." in capsys.readouterr().out
 
 
-def test_view_trainer_schedule_menu(capsys):
-    """Option six displays scheduled PT sessions."""
-    fake_session = object()
-
-    @contextmanager
-    def fake_db_session():
-        yield fake_session
-
-    booking = SimpleNamespace(
-        session_id=21,
-        member_id=10,
-        start_time=datetime(2026, 11, 19, 10),
-        end_time=datetime(2026, 11, 19, 11),
-    )
-
-    with (
-        patch("builtins.input", side_effect=["6", "5", "0"]),
-        patch(
-            "app.trainers.trainer_cli.get_db_session",
-            side_effect=fake_db_session,
-        ),
-        patch(
-            "app.trainers.trainer_cli.get_trainer_schedule",
-            return_value=[booking],
-        ) as mock_schedule,
-    ):
-        run_trainer_cli()
-
-    mock_schedule.assert_called_once_with(fake_session, 5)
-    output = capsys.readouterr().out
-    assert "Session 21" in output
-    assert "Member 10" in output
-    assert "2026-11-19 10:00:00 UTC" in output
-    assert "2026-11-19 11:00:00 UTC" in output
-
-
 def test_view_assigned_members_menu(capsys):
     """Option seven displays members assigned to a trainer."""
     fake_session = object()
@@ -362,24 +348,19 @@ def test_search_assigned_members_menu(capsys):
 
 
 def test_view_mixed_trainer_schedule_menu(capsys):
-    """Trainer schedule displays both PT sessions and group classes."""
-    from contextlib import contextmanager
-    from unittest.mock import patch
-
-    from app.trainers.trainer_cli import run_trainer_cli
-
+    """Trainer schedule combines PT sessions and group classes."""
     fake_session = object()
 
     @contextmanager
     def fake_db_session():
         yield fake_session
 
-    pt_entry = ScheduleEntry(
-        entry_type="pt_session",
-        entry_id=1,
+    booking = SimpleNamespace(
+        session_id=1,
+        member_id=3,
+        room_id=2,
         start_time=datetime(2026, 11, 20, 10),
         end_time=datetime(2026, 11, 20, 11),
-        description="Member 3",
     )
 
     class_entry = ScheduleEntry(
@@ -387,7 +368,7 @@ def test_view_mixed_trainer_schedule_menu(capsys):
         entry_id=5,
         start_time=datetime(2026, 11, 20, 9),
         end_time=datetime(2026, 11, 20, 10),
-        description="Morning Yoga",
+        description="Morning Yoga, Room 1",
     )
 
     with (
@@ -401,21 +382,24 @@ def test_view_mixed_trainer_schedule_menu(capsys):
         ),
         patch(
             "app.trainers.trainer_cli.get_trainer_schedule",
-            return_value=[],
-        ),
+            return_value=[booking],
+        ) as mock_pt,
         patch(
-            "app.trainers.trainer_cli.build_trainer_schedule",
-            return_value=[class_entry, pt_entry],
-        ),
+            "app.trainers.trainer_cli.get_trainer_group_classes",
+            return_value=[class_entry],
+        ) as mock_classes,
     ):
         run_trainer_cli()
+
+    mock_pt.assert_called_once_with(fake_session, 2)
+    mock_classes.assert_called_once_with(fake_session, 2)
 
     output = capsys.readouterr().out
 
     assert "Group Class 5" in output
-    assert "Morning Yoga" in output
+    assert "Morning Yoga, Room 1" in output
     assert "PT Session 1" in output
-    assert "Member 3" in output
+    assert "Member 3, Room 2" in output
 
     assert output.index("Group Class 5") < output.index("PT Session 1")
 
@@ -495,3 +479,118 @@ def test_trainer_menu_displays_timezone(capsys):
     output = capsys.readouterr().out
 
     assert "All scheduling times are in UTC." in output
+
+
+def test_view_trainer_schedule_menu(capsys):
+    """Option six displays scheduled PT sessions."""
+    fake_session = object()
+
+    @contextmanager
+    def fake_db_session():
+        yield fake_session
+
+    booking = SimpleNamespace(
+        session_id=21,
+        member_id=10,
+        room_id=3,
+        start_time=datetime(2026, 11, 19, 10),
+        end_time=datetime(2026, 11, 19, 11),
+    )
+
+    with (
+        patch("builtins.input", side_effect=["6", "5", "0"]),
+        patch(
+            "app.trainers.trainer_cli.get_db_session",
+            side_effect=fake_db_session,
+        ),
+        patch(
+            "app.trainers.trainer_cli.get_trainer_schedule",
+            return_value=[booking],
+        ) as mock_schedule,
+        patch(
+            "app.trainers.trainer_cli.get_trainer_group_classes",
+            return_value=[],
+        ) as mock_classes,
+    ):
+        run_trainer_cli()
+
+    mock_schedule.assert_called_once_with(fake_session, 5)
+    mock_classes.assert_called_once_with(fake_session, 5)
+
+    output = capsys.readouterr().out
+
+    assert "PT Session 21" in output
+    assert "Member 10" in output
+    assert "Room 3" in output
+    assert "2026-11-19 10:00:00 UTC" in output
+    assert "2026-11-19 11:00:00 UTC" in output
+
+
+def test_view_empty_trainer_schedule_menu(capsys):
+    """A trainer without scheduled activities receives an empty message."""
+    fake_session = object()
+
+    @contextmanager
+    def fake_db_session():
+        yield fake_session
+
+    with (
+        patch("builtins.input", side_effect=["6", "5", "0"]),
+        patch(
+            "app.trainers.trainer_cli.get_db_session",
+            side_effect=fake_db_session,
+        ),
+        patch(
+            "app.trainers.trainer_cli.get_trainer_schedule",
+            return_value=[],
+        ) as mock_pt,
+        patch(
+            "app.trainers.trainer_cli.get_trainer_group_classes",
+            return_value=[],
+        ) as mock_classes,
+    ):
+        run_trainer_cli()
+
+    mock_pt.assert_called_once_with(fake_session, 5)
+    mock_classes.assert_called_once_with(fake_session, 5)
+
+    assert "No scheduled activities." in capsys.readouterr().out
+
+
+def test_book_pt_session_without_configured_rooms(capsys):
+    """Booking should stop when no rooms have been configured."""
+    fake_session = object()
+
+    @contextmanager
+    def fake_db_session():
+        yield fake_session
+
+    with (
+        patch(
+            "builtins.input",
+            side_effect=[
+                "3",
+                "5",
+                "10",
+                "2026-11-17 10:00",
+                "2026-11-17 11:00",
+                "0",
+            ],
+        ),
+        patch(
+            "app.trainers.trainer_cli.get_db_session",
+            side_effect=fake_db_session,
+        ),
+        patch(
+            "app.trainers.trainer_cli.list_rooms",
+            return_value=[],
+        ),
+        patch(
+            "app.trainers.trainer_cli.book_pt_session",
+        ) as mock_book,
+    ):
+        run_trainer_cli()
+
+    mock_book.assert_not_called()
+
+    assert "No rooms have been configured." in capsys.readouterr().out

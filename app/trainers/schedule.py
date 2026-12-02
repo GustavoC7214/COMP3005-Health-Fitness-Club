@@ -47,7 +47,11 @@ def build_trainer_schedule(
             entry_id=pt.session_id,
             start_time=pt.start_time,
             end_time=pt.end_time,
-            description=f"Member {pt.member_id}",
+            description=(
+                f"Member {pt.member_id}, Room {pt.room_id}"
+                if pt.room_id is not None
+                else f"Member {pt.member_id}, No room assigned"
+            ),
         )
         for pt in pt_sessions
     ]

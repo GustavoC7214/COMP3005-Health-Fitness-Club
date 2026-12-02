@@ -4,11 +4,13 @@ from datetime import datetime
 
 from sqlalchemy.exc import SQLAlchemyError
 
+from app.admin.admin_service import list_rooms
 from app.database.connection import get_db_session
 from app.trainers.schedule import (
     build_trainer_schedule,
     format_schedule_time,
 )
+from app.trainers.trainer_queries import get_trainer_group_classes
 from app.trainers.trainer_service import (
     add_trainer_availability,
     book_pt_session,
@@ -92,10 +94,34 @@ def run_trainer_cli() -> None:
                     start = read_datetime("Start time")
                     end = read_datetime("End time")
 
+                    rooms = list_rooms(session)
+
+                    if not rooms:
+                        print("No rooms have been configured.")
+                        continue
+
+                    print("\nConfigured rooms:")
+
+                    for room in rooms:
+                        print(
+                            f"Room {room.room_id}: "
+                            f"{room.name} "
+                            f"(Capacity: {room.capacity})"
+                        )
+
+                    room_id = read_integer("Room ID: ")
+
                     booking = book_pt_session(
-                        session, member_id, trainer_id, start, end
+                        session,
+                        member_id,
+                        trainer_id,
+                        start,
+                        end,
+                        room_id=room_id,
                     )
+
                     print(f"PT session {booking.session_id} booked.")
+                    print(f"Assigned room: {booking.room_id}")
 
                 elif choice == "4":
                     session_id = read_integer("PT session ID: ")
@@ -113,7 +139,12 @@ def run_trainer_cli() -> None:
                 elif choice == "6":
                     trainer_id = read_integer("Trainer ID: ")
                     bookings = get_trainer_schedule(session, trainer_id)
-                    schedule = build_trainer_schedule(bookings)
+                    group_classes = get_trainer_group_classes(session, trainer_id)
+
+                    schedule = build_trainer_schedule(
+                        bookings,
+                        group_classes,
+                    )
 
                     if not schedule:
                         print("No scheduled activities.")

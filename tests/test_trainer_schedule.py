@@ -27,7 +27,7 @@ def test_build_schedule_with_pt_sessions():
     assert len(result) == 1
     assert result[0].entry_type == "pt_session"
     assert result[0].entry_id == 1
-    assert result[0].description == "Member 3"
+    assert result[0].description == "Member 3, No room assigned"
 
 
 def test_build_schedule_with_group_classes():
@@ -195,3 +195,21 @@ def test_to_naive_utc_crosses_date_boundary():
 
     assert result == datetime(2026, 11, 21, 4)
     assert result.tzinfo is None
+
+
+def test_build_schedule_with_assigned_room():
+    """PT schedule entries should display the assigned room."""
+    pt = PTSession(
+        session_id=1,
+        trainer_id=2,
+        member_id=3,
+        room_id=7,
+        start_time=datetime(2026, 11, 20, 10),
+        end_time=datetime(2026, 11, 20, 11),
+        status="scheduled",
+    )
+
+    result = build_trainer_schedule([pt])
+
+    assert len(result) == 1
+    assert result[0].description == "Member 3, Room 7"
