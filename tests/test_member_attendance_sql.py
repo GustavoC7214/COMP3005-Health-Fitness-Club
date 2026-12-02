@@ -11,9 +11,9 @@ from sqlalchemy.dialects import postgresql
 from sqlalchemy.schema import CreateIndex, CreateTable
 
 from app.members.member_queries import past_attended_class_count_statement
+from app.models.admin import Room
 from app.models.member import Member
 from app.models.member_attendance import ClassAttendance, GroupClass
-from app.models.admin import Room
 from app.models.trainer import Trainer
 
 
@@ -39,7 +39,13 @@ def test_attendance_query_and_constraints_in_postgresql(tmp_path):
     assert initialized.returncode == 0, initialized.stderr
     dialect = postgresql.dialect()
     statements = ["SET TIME ZONE 'UTC';", "BEGIN;"]
-    for entity in (Member, Room, Trainer, GroupClass, ClassAttendance,):
+    for entity in (
+        Member,
+        Room,
+        Trainer,
+        GroupClass,
+        ClassAttendance,
+    ):
         statements.append(
             str(CreateTable(entity.__table__).compile(dialect=dialect)) + ";"
         )

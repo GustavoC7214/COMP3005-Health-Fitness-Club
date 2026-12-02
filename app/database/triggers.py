@@ -3,7 +3,6 @@
 from sqlalchemy import text
 from sqlalchemy.engine import Engine
 
-
 CLASS_CAPACITY_FUNCTION = """
                           CREATE OR REPLACE FUNCTION enforce_class_capacity()
 RETURNS TRIGGER AS $$
@@ -77,15 +76,8 @@ def install_triggers(engine: Engine) -> None:
     """Install all required PostgreSQL triggers."""
 
     with engine.begin() as connection:
+        connection.execute(text(CLASS_CAPACITY_FUNCTION))
 
-        connection.execute(
-            text(CLASS_CAPACITY_FUNCTION)
-        )
+        connection.execute(text(DROP_CLASS_CAPACITY_TRIGGER))
 
-        connection.execute(
-            text(DROP_CLASS_CAPACITY_TRIGGER)
-        )
-
-        connection.execute(
-            text(CREATE_CLASS_CAPACITY_TRIGGER)
-        )
+        connection.execute(text(CREATE_CLASS_CAPACITY_TRIGGER))

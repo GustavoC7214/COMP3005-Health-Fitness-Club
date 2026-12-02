@@ -22,15 +22,9 @@ class Room(Base):
 
     __tablename__ = "rooms"
 
-    room_id: Mapped[int] = mapped_column(
-        Integer, primary_key=True
-    )
-    name: Mapped[str] = mapped_column(
-        String(100), unique=True, nullable=False
-    )
-    capacity: Mapped[int] = mapped_column(
-        Integer, nullable=False
-    )
+    room_id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    name: Mapped[str] = mapped_column(String(100), unique=True, nullable=False)
+    capacity: Mapped[int] = mapped_column(Integer, nullable=False)
 
     __table_args__ = (
         CheckConstraint(
@@ -49,9 +43,7 @@ class Invoice(Base):
 
     __tablename__ = "invoices"
 
-    invoice_id: Mapped[int] = mapped_column(
-        Integer, primary_key=True
-    )
+    invoice_id: Mapped[int] = mapped_column(Integer, primary_key=True)
     member_id: Mapped[int] = mapped_column(
         ForeignKey("members.member_id", ondelete="RESTRICT"),
         nullable=False,
@@ -116,26 +108,16 @@ class InvoiceItem(Base):
 
     __tablename__ = "invoice_items"
 
-    item_id: Mapped[int] = mapped_column(
-        Integer, primary_key=True
-    )
+    item_id: Mapped[int] = mapped_column(Integer, primary_key=True)
     invoice_id: Mapped[int] = mapped_column(
         ForeignKey("invoices.invoice_id", ondelete="CASCADE"),
         nullable=False,
     )
-    description: Mapped[str] = mapped_column(
-        String(255), nullable=False
-    )
-    quantity: Mapped[int] = mapped_column(
-        Integer, nullable=False, default=1
-    )
-    unit_price: Mapped[Decimal] = mapped_column(
-        Numeric(10, 2), nullable=False
-    )
+    description: Mapped[str] = mapped_column(String(255), nullable=False)
+    quantity: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    unit_price: Mapped[Decimal] = mapped_column(Numeric(10, 2), nullable=False)
 
-    invoice: Mapped["Invoice"] = relationship(
-        back_populates="items"
-    )
+    invoice: Mapped["Invoice"] = relationship(back_populates="items")
 
     __table_args__ = (
         CheckConstraint(
@@ -163,19 +145,13 @@ class Payment(Base):
 
     __tablename__ = "payments"
 
-    payment_id: Mapped[int] = mapped_column(
-        Integer, primary_key=True
-    )
+    payment_id: Mapped[int] = mapped_column(Integer, primary_key=True)
     invoice_id: Mapped[int] = mapped_column(
         ForeignKey("invoices.invoice_id", ondelete="RESTRICT"),
         nullable=False,
     )
-    amount: Mapped[Decimal] = mapped_column(
-        Numeric(10, 2), nullable=False
-    )
-    payment_method: Mapped[str] = mapped_column(
-        String(20), nullable=False
-    )
+    amount: Mapped[Decimal] = mapped_column(Numeric(10, 2), nullable=False)
+    payment_method: Mapped[str] = mapped_column(String(20), nullable=False)
     payment_date: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         nullable=False,
@@ -188,9 +164,7 @@ class Payment(Base):
         server_default="completed",
     )
 
-    invoice: Mapped["Invoice"] = relationship(
-        back_populates="payments"
-    )
+    invoice: Mapped["Invoice"] = relationship(back_populates="payments")
 
     __table_args__ = (
         CheckConstraint(

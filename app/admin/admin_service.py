@@ -6,52 +6,45 @@ from decimal import Decimal, InvalidOperation
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.models.admin import Room, Invoice, InvoiceItem, Payment
-from app.models.member import Member
-from app.models.member_attendance import GroupClass, ClassAttendance
-from app.models.trainer import Trainer, PTSession
-
 from app.admin.admin_queries import (
-    # Room Booking
-    to_aware_utc,
-    to_naive_utc,
+    get_all_classes,
+    get_all_invoices,
+    get_all_rooms,
+    get_all_trainers,
+    get_available_classes,
+    get_class_enrollment_count,
+    # Class Management
+    get_invoice,
+    get_invoice_items,
+    get_invoice_payments,
+    get_member_class_conflict,
+    get_member_invoices,
+    get_member_pt_conflict,
+    # Group Class Registration
+    get_member_registration,
+    get_member_registrations,
+    get_outstanding_invoices,
     get_room,
     get_room_by_name,
-    get_all_rooms,
     get_room_class_conflict,
     get_room_pt_conflict,
     get_room_schedule,
-
-    # Class Management
-    get_group_class,
-    get_all_classes,
-    get_all_trainers,
     get_trainer_available_slot,
     get_trainer_class_conflict,
     get_trainer_pt_conflict,
-    get_class_enrollment_count,
-
-    # Group Class Registration
-    get_member_registration,
-    get_member_class_conflict,
-    get_member_pt_conflict,
-    get_available_classes,
-    get_member_registrations,
-
-    # Billing & Payment
-    get_invoice,
-    get_all_invoices,
-    get_member_invoices,
-    get_invoice_items,
-    get_invoice_payments,
-    get_outstanding_invoices,
+    # Room Booking
+    to_aware_utc,
 )
+from app.models.admin import Invoice, InvoiceItem, Payment, Room
+from app.models.member import Member
+from app.models.member_attendance import ClassAttendance, GroupClass
+from app.models.trainer import PTSession, Trainer
 
 
 def create_room(
-        session: Session,
-        name: str,
-        capacity: int,
+    session: Session,
+    name: str,
+    capacity: int,
 ) -> Room:
     """Create a room after validating its name and capacity."""
 
@@ -61,19 +54,13 @@ def create_room(
         raise ValueError("Room name cannot be empty.")
 
     if len(name) > 100:
-        raise ValueError(
-            "Room name cannot exceed 100 characters."
-        )
+        raise ValueError("Room name cannot exceed 100 characters.")
 
     if capacity <= 0:
-        raise ValueError(
-            "Room capacity must be greater than zero."
-        )
+        raise ValueError("Room capacity must be greater than zero.")
 
     if get_room_by_name(session, name) is not None:
-        raise ValueError(
-            f"A room named '{name}' already exists."
-        )
+        raise ValueError(f"A room named '{name}' already exists.")
 
     room = Room(
         name=name,
@@ -92,13 +79,13 @@ def list_rooms(session: Session) -> list[Room]:
 
 
 def validate_room_booking(
-        session: Session,
-        room_id: int,
-        start_time: datetime,
-        end_time: datetime,
-        required_capacity: int = 1,
-        exclude_class_id: int | None = None,
-        exclude_session_id: int | None = None,
+    session: Session,
+    room_id: int,
+    start_time: datetime,
+    end_time: datetime,
+    required_capacity: int = 1,
+    exclude_class_id: int | None = None,
+    exclude_session_id: int | None = None,
 ) -> Room:
     """Validate room capacity and scheduling conflicts."""
 
@@ -106,26 +93,16 @@ def validate_room_booking(
     end_time = to_aware_utc(end_time)
 
     if end_time <= start_time:
-        raise ValueError(
-            "End time must be after start time."
-        )
+        raise ValueError("End time must be after start time.")
 
     if required_capacity <= 0:
-        raise ValueError(
-            "Required capacity must be greater than zero."
-        )
+        raise ValueError("Required capacity must be greater than zero.")
 
     # Lock the room while checking and assigning bookings.
-    room = session.scalar(
-        select(Room)
-        .where(Room.room_id == room_id)
-        .with_for_update()
-    )
+    room = session.scalar(select(Room).where(Room.room_id == room_id).with_for_update())
 
     if room is None:
-        raise ValueError(
-            f"Room {room_id} does not exist."
-        )
+        raise ValueError(f"Room {room_id} does not exist.")
 
     if required_capacity > room.capacity:
         raise ValueError(
@@ -142,10 +119,7 @@ def validate_room_booking(
     )
 
     if class_conflict is not None:
-        raise ValueError(
-            f"Room is already booked for class "
-            f"'{class_conflict.name}'."
-        )
+        raise ValueError(f"Room is already booked for class '{class_conflict.name}'.")
 
     pt_conflict = get_room_pt_conflict(
         session,
@@ -157,35 +131,28 @@ def validate_room_booking(
 
     if pt_conflict is not None:
         raise ValueError(
-            f"Room is already booked for PT session "
-            f"{pt_conflict.session_id}."
+            f"Room is already booked for PT session {pt_conflict.session_id}."
         )
 
     return room
 
 
 def assign_room_to_class(
-        session: Session,
-        class_id: int,
-        room_id: int,
+    session: Session,
+    class_id: int,
+    room_id: int,
 ) -> GroupClass:
     """Assign an available room to an existing group class."""
 
     group_class = session.scalar(
-        select(GroupClass)
-        .where(GroupClass.class_id == class_id)
-        .with_for_update()
+        select(GroupClass).where(GroupClass.class_id == class_id).with_for_update()
     )
 
     if group_class is None:
-        raise ValueError(
-            f"Class {class_id} does not exist."
-        )
+        raise ValueError(f"Class {class_id} does not exist.")
 
     if group_class.status != "scheduled":
-        raise ValueError(
-            "Only scheduled classes can be assigned rooms."
-        )
+        raise ValueError("Only scheduled classes can be assigned rooms.")
 
     validate_room_booking(
         session=session,
@@ -204,27 +171,21 @@ def assign_room_to_class(
 
 
 def assign_room_to_pt_session(
-        session: Session,
-        session_id: int,
-        room_id: int,
+    session: Session,
+    session_id: int,
+    room_id: int,
 ) -> PTSession:
     """Assign an available room to a personal training session."""
 
     booking = session.scalar(
-        select(PTSession)
-        .where(PTSession.session_id == session_id)
-        .with_for_update()
+        select(PTSession).where(PTSession.session_id == session_id).with_for_update()
     )
 
     if booking is None:
-        raise ValueError(
-            f"PT session {session_id} does not exist."
-        )
+        raise ValueError(f"PT session {session_id} does not exist.")
 
     if booking.status != "scheduled":
-        raise ValueError(
-            "Only scheduled PT sessions can be assigned rooms."
-        )
+        raise ValueError("Only scheduled PT sessions can be assigned rooms.")
 
     validate_room_booking(
         session=session,
@@ -243,17 +204,16 @@ def assign_room_to_pt_session(
 
 
 def view_room_schedule(
-        session: Session,
-        room_id: int,
+    session: Session,
+    room_id: int,
 ) -> list[dict]:
     """View the schedule for a specific room."""
 
     if get_room(session, room_id) is None:
-        raise ValueError(
-            f"Room {room_id} does not exist."
-        )
+        raise ValueError(f"Room {room_id} does not exist.")
 
     return get_room_schedule(session, room_id)
+
 
 def list_trainers(session: Session) -> list[Trainer]:
     """Return all trainers."""
@@ -266,11 +226,11 @@ def list_classes(session: Session) -> list[GroupClass]:
 
 
 def validate_trainer_booking(
-        session: Session,
-        trainer_id: int,
-        start_time: datetime,
-        end_time: datetime,
-        exclude_class_id: int | None = None,
+    session: Session,
+    trainer_id: int,
+    start_time: datetime,
+    end_time: datetime,
+    exclude_class_id: int | None = None,
 ) -> Trainer:
     """Validate trainer availability and scheduling conflicts."""
 
@@ -278,21 +238,15 @@ def validate_trainer_booking(
     end_time = to_aware_utc(end_time)
 
     if end_time <= start_time:
-        raise ValueError(
-            "End time must be after start time."
-        )
+        raise ValueError("End time must be after start time.")
 
     # Lock the trainer during scheduling validation.
     trainer = session.scalar(
-        select(Trainer)
-        .where(Trainer.trainer_id == trainer_id)
-        .with_for_update()
+        select(Trainer).where(Trainer.trainer_id == trainer_id).with_for_update()
     )
 
     if trainer is None:
-        raise ValueError(
-            f"Trainer {trainer_id} does not exist."
-        )
+        raise ValueError(f"Trainer {trainer_id} does not exist.")
 
     available_slot = get_trainer_available_slot(
         session,
@@ -302,9 +256,7 @@ def validate_trainer_booking(
     )
 
     if available_slot is None:
-        raise ValueError(
-            "The trainer is not available during this time."
-        )
+        raise ValueError("The trainer is not available during this time.")
 
     class_conflict = get_trainer_class_conflict(
         session,
@@ -316,8 +268,7 @@ def validate_trainer_booking(
 
     if class_conflict is not None:
         raise ValueError(
-            f"Trainer is already assigned to class "
-            f"'{class_conflict.name}'."
+            f"Trainer is already assigned to class '{class_conflict.name}'."
         )
 
     pt_conflict = get_trainer_pt_conflict(
@@ -329,21 +280,20 @@ def validate_trainer_booking(
 
     if pt_conflict is not None:
         raise ValueError(
-            f"Trainer already has PT session "
-            f"{pt_conflict.session_id} during this time."
+            f"Trainer already has PT session {pt_conflict.session_id} during this time."
         )
 
     return trainer
 
 
 def create_group_class(
-        session: Session,
-        name: str,
-        trainer_id: int,
-        room_id: int,
-        capacity: int,
-        start_time: datetime,
-        end_time: datetime,
+    session: Session,
+    name: str,
+    trainer_id: int,
+    room_id: int,
+    capacity: int,
+    start_time: datetime,
+    end_time: datetime,
 ) -> GroupClass:
     """Create a group fitness class."""
 
@@ -355,19 +305,13 @@ def create_group_class(
         raise ValueError("Class name cannot be empty.")
 
     if len(name) > 150:
-        raise ValueError(
-            "Class name cannot exceed 150 characters."
-        )
+        raise ValueError("Class name cannot exceed 150 characters.")
 
     if capacity <= 0:
-        raise ValueError(
-            "Class capacity must be greater than zero."
-        )
+        raise ValueError("Class capacity must be greater than zero.")
 
     if end_time <= start_time:
-        raise ValueError(
-            "End time must be after start time."
-        )
+        raise ValueError("End time must be after start time.")
 
     validate_trainer_booking(
         session,
@@ -401,32 +345,26 @@ def create_group_class(
 
 
 def update_group_class(
-        session: Session,
-        class_id: int,
-        name: str,
-        trainer_id: int,
-        room_id: int,
-        capacity: int,
-        start_time: datetime,
-        end_time: datetime,
+    session: Session,
+    class_id: int,
+    name: str,
+    trainer_id: int,
+    room_id: int,
+    capacity: int,
+    start_time: datetime,
+    end_time: datetime,
 ) -> GroupClass:
     """Update an existing scheduled group class."""
 
     group_class = session.scalar(
-        select(GroupClass)
-        .where(GroupClass.class_id == class_id)
-        .with_for_update()
+        select(GroupClass).where(GroupClass.class_id == class_id).with_for_update()
     )
 
     if group_class is None:
-        raise ValueError(
-            f"Class {class_id} does not exist."
-        )
+        raise ValueError(f"Class {class_id} does not exist.")
 
     if group_class.status != "scheduled":
-        raise ValueError(
-            "Only scheduled classes can be updated."
-        )
+        raise ValueError("Only scheduled classes can be updated.")
 
     name = name.strip()
     start_time = to_aware_utc(start_time)
@@ -436,19 +374,13 @@ def update_group_class(
         raise ValueError("Class name cannot be empty.")
 
     if len(name) > 150:
-        raise ValueError(
-            "Class name cannot exceed 150 characters."
-        )
+        raise ValueError("Class name cannot exceed 150 characters.")
 
     if capacity <= 0:
-        raise ValueError(
-            "Class capacity must be greater than zero."
-        )
+        raise ValueError("Class capacity must be greater than zero.")
 
     if end_time <= start_time:
-        raise ValueError(
-            "End time must be after start time."
-        )
+        raise ValueError("End time must be after start time.")
 
     enrollment_count = get_class_enrollment_count(
         session,
@@ -457,8 +389,7 @@ def update_group_class(
 
     if capacity < enrollment_count:
         raise ValueError(
-            f"Cannot reduce capacity below "
-            f"{enrollment_count} existing registrations."
+            f"Cannot reduce capacity below {enrollment_count} existing registrations."
         )
 
     validate_trainer_booking(
@@ -484,33 +415,37 @@ def update_group_class(
         select(ClassAttendance).where(
             ClassAttendance.class_id == class_id,
             ClassAttendance.status == "registered",
-            )
+        )
     )
 
     for registration in registrations:
         member_id = registration.member_id
 
-        if get_member_class_conflict(
+        if (
+            get_member_class_conflict(
                 session,
                 member_id,
                 start_time,
                 end_time,
                 exclude_class_id=class_id,
-        ) is not None:
+            )
+            is not None
+        ):
             raise ValueError(
-                f"Member {member_id} has another group class "
-                "during the requested time."
+                f"Member {member_id} has another group class during the requested time."
             )
 
-        if get_member_pt_conflict(
+        if (
+            get_member_pt_conflict(
                 session,
                 member_id,
                 start_time,
                 end_time,
-        ) is not None:
+            )
+            is not None
+        ):
             raise ValueError(
-                f"Member {member_id} has a PT session "
-                "during the requested time."
+                f"Member {member_id} has a PT session during the requested time."
             )
 
     group_class.name = name
@@ -526,26 +461,20 @@ def update_group_class(
 
 
 def cancel_group_class(
-        session: Session,
-        class_id: int,
+    session: Session,
+    class_id: int,
 ) -> GroupClass:
     """Cancel a class and its active registrations."""
 
     group_class = session.scalar(
-        select(GroupClass)
-        .where(GroupClass.class_id == class_id)
-        .with_for_update()
+        select(GroupClass).where(GroupClass.class_id == class_id).with_for_update()
     )
 
     if group_class is None:
-        raise ValueError(
-            f"Class {class_id} does not exist."
-        )
+        raise ValueError(f"Class {class_id} does not exist.")
 
     if group_class.status != "scheduled":
-        raise ValueError(
-            "Only scheduled classes can be cancelled."
-        )
+        raise ValueError("Only scheduled classes can be cancelled.")
 
     group_class.status = "cancelled"
 
@@ -553,7 +482,7 @@ def cancel_group_class(
         select(ClassAttendance).where(
             ClassAttendance.class_id == class_id,
             ClassAttendance.status == "registered",
-            )
+        )
     )
 
     for registration in registrations:
@@ -565,33 +494,25 @@ def cancel_group_class(
 
 
 def complete_group_class(
-        session: Session,
-        class_id: int,
+    session: Session,
+    class_id: int,
 ) -> GroupClass:
     """Mark a finished group class as completed."""
 
     group_class = session.scalar(
-        select(GroupClass)
-        .where(GroupClass.class_id == class_id)
-        .with_for_update()
+        select(GroupClass).where(GroupClass.class_id == class_id).with_for_update()
     )
 
     if group_class is None:
-        raise ValueError(
-            f"Class {class_id} does not exist."
-        )
+        raise ValueError(f"Class {class_id} does not exist.")
 
     if group_class.status != "scheduled":
-        raise ValueError(
-            "Only scheduled classes can be completed."
-        )
+        raise ValueError("Only scheduled classes can be completed.")
 
     from datetime import UTC
 
     if to_aware_utc(group_class.end_time) > datetime.now(UTC):
-        raise ValueError(
-            "Cannot complete a class before it ends."
-        )
+        raise ValueError("Cannot complete a class before it ends.")
 
     group_class.status = "completed"
 
@@ -599,8 +520,9 @@ def complete_group_class(
 
     return group_class
 
+
 def list_available_classes(
-        session: Session,
+    session: Session,
 ) -> list[GroupClass]:
     """Return upcoming classes with available spaces."""
 
@@ -608,55 +530,39 @@ def list_available_classes(
 
 
 def register_for_class(
-        session: Session,
-        member_id: int,
-        class_id: int,
+    session: Session,
+    member_id: int,
+    class_id: int,
 ) -> ClassAttendance:
     """Register a member for a group fitness class."""
 
     # Lock the member to serialize registration requests.
     member = session.scalar(
-        select(Member)
-        .where(Member.member_id == member_id)
-        .with_for_update()
+        select(Member).where(Member.member_id == member_id).with_for_update()
     )
 
     if member is None:
-        raise ValueError(
-            f"Member {member_id} does not exist."
-        )
+        raise ValueError(f"Member {member_id} does not exist.")
 
     # Lock the class to prevent concurrent overbooking.
     group_class = session.scalar(
-        select(GroupClass)
-        .where(GroupClass.class_id == class_id)
-        .with_for_update()
+        select(GroupClass).where(GroupClass.class_id == class_id).with_for_update()
     )
 
     if group_class is None:
-        raise ValueError(
-            f"Class {class_id} does not exist."
-        )
+        raise ValueError(f"Class {class_id} does not exist.")
 
     if group_class.status != "scheduled":
-        raise ValueError(
-            "This class is not open for registration."
-        )
+        raise ValueError("This class is not open for registration.")
 
     if group_class.room_id is None:
-        raise ValueError(
-            "This class has not been assigned a room."
-        )
+        raise ValueError("This class has not been assigned a room.")
 
     if group_class.trainer_id is None:
-        raise ValueError(
-            "This class has not been assigned a trainer."
-        )
+        raise ValueError("This class has not been assigned a trainer.")
 
     if to_aware_utc(group_class.start_time) <= datetime.now(UTC):
-        raise ValueError(
-            "Registration is closed because the class has started."
-        )
+        raise ValueError("Registration is closed because the class has started.")
 
     existing_registration = get_member_registration(
         session,
@@ -665,12 +571,10 @@ def register_for_class(
     )
 
     if (
-            existing_registration is not None
-            and existing_registration.status != "cancelled"
+        existing_registration is not None
+        and existing_registration.status != "cancelled"
     ):
-        raise ValueError(
-            "Member is already registered for this class."
-        )
+        raise ValueError("Member is already registered for this class.")
 
     enrollment_count = get_class_enrollment_count(
         session,
@@ -678,9 +582,7 @@ def register_for_class(
     )
 
     if enrollment_count >= group_class.capacity:
-        raise ValueError(
-            "This class has reached maximum capacity."
-        )
+        raise ValueError("This class has reached maximum capacity.")
 
     class_conflict = get_member_class_conflict(
         session,
@@ -705,8 +607,7 @@ def register_for_class(
 
     if pt_conflict is not None:
         raise ValueError(
-            f"Member has PT session "
-            f"{pt_conflict.session_id} during this time."
+            f"Member has PT session {pt_conflict.session_id} during this time."
         )
 
     # Reuse a previously cancelled registration.
@@ -731,32 +632,24 @@ def register_for_class(
 
 
 def cancel_class_registration(
-        session: Session,
-        member_id: int,
-        class_id: int,
+    session: Session,
+    member_id: int,
+    class_id: int,
 ) -> ClassAttendance:
     """Cancel a member's registration for a class."""
 
     group_class = session.scalar(
-        select(GroupClass)
-        .where(GroupClass.class_id == class_id)
-        .with_for_update()
+        select(GroupClass).where(GroupClass.class_id == class_id).with_for_update()
     )
 
     if group_class is None:
-        raise ValueError(
-            f"Class {class_id} does not exist."
-        )
+        raise ValueError(f"Class {class_id} does not exist.")
 
     if group_class.status != "scheduled":
-        raise ValueError(
-            "Only scheduled class registrations can be cancelled."
-        )
+        raise ValueError("Only scheduled class registrations can be cancelled.")
 
     if to_aware_utc(group_class.start_time) <= datetime.now(UTC):
-        raise ValueError(
-            "Cannot cancel a registration after the class starts."
-        )
+        raise ValueError("Cannot cancel a registration after the class starts.")
 
     registration = get_member_registration(
         session,
@@ -765,14 +658,10 @@ def cancel_class_registration(
     )
 
     if registration is None:
-        raise ValueError(
-            "Member is not registered for this class."
-        )
+        raise ValueError("Member is not registered for this class.")
 
     if registration.status != "registered":
-        raise ValueError(
-            "This registration is not active."
-        )
+        raise ValueError("This registration is not active.")
 
     registration.status = "cancelled"
 
@@ -782,20 +671,19 @@ def cancel_class_registration(
 
 
 def view_member_registrations(
-        session: Session,
-        member_id: int,
+    session: Session,
+    member_id: int,
 ) -> list[ClassAttendance]:
     """View a member's registration history."""
 
     if session.get(Member, member_id) is None:
-        raise ValueError(
-            f"Member {member_id} does not exist."
-        )
+        raise ValueError(f"Member {member_id} does not exist.")
 
     return get_member_registrations(
         session,
         member_id,
     )
+
 
 def validate_money(value) -> Decimal:
     """Validate and convert a monetary amount."""
@@ -807,16 +695,12 @@ def validate_money(value) -> Decimal:
             raise ValueError("Amount must be a finite number.")
 
         if amount <= 0:
-            raise ValueError(
-                "Amount must be greater than zero."
-            )
+            raise ValueError("Amount must be greater than zero.")
 
         rounded = amount.quantize(Decimal("0.01"))
 
         if rounded != amount:
-            raise ValueError(
-                "Amount cannot have more than two decimal places."
-            )
+            raise ValueError("Amount cannot have more than two decimal places.")
 
         return rounded
 
@@ -825,28 +709,24 @@ def validate_money(value) -> Decimal:
 
 
 def get_locked_invoice(
-        session: Session,
-        invoice_id: int,
+    session: Session,
+    invoice_id: int,
 ) -> Invoice:
     """Retrieve and lock an invoice during modifications."""
 
     invoice = session.scalar(
-        select(Invoice)
-        .where(Invoice.invoice_id == invoice_id)
-        .with_for_update()
+        select(Invoice).where(Invoice.invoice_id == invoice_id).with_for_update()
     )
 
     if invoice is None:
-        raise ValueError(
-            f"Invoice {invoice_id} does not exist."
-        )
+        raise ValueError(f"Invoice {invoice_id} does not exist.")
 
     return invoice
 
 
 def calculate_invoice_total(
-        session: Session,
-        invoice_id: int,
+    session: Session,
+    invoice_id: int,
 ) -> Decimal:
     """Calculate the total value of invoice line items."""
 
@@ -856,17 +736,14 @@ def calculate_invoice_total(
     )
 
     return sum(
-        (
-            item.unit_price * item.quantity
-            for item in items
-        ),
+        (item.unit_price * item.quantity for item in items),
         Decimal("0.00"),
     )
 
 
 def calculate_amount_paid(
-        session: Session,
-        invoice_id: int,
+    session: Session,
+    invoice_id: int,
 ) -> Decimal:
     """Calculate the total of successful payments."""
 
@@ -876,18 +753,14 @@ def calculate_amount_paid(
     )
 
     return sum(
-        (
-            payment.amount
-            for payment in payments
-            if payment.status == "completed"
-        ),
+        (payment.amount for payment in payments if payment.status == "completed"),
         Decimal("0.00"),
     )
 
 
 def calculate_balance_due(
-        session: Session,
-        invoice_id: int,
+    session: Session,
+    invoice_id: int,
 ) -> Decimal:
     """Calculate the outstanding invoice balance."""
 
@@ -905,8 +778,8 @@ def calculate_balance_due(
 
 
 def update_invoice_status(
-        session: Session,
-        invoice: Invoice,
+    session: Session,
+    invoice: Invoice,
 ) -> None:
     """Update invoice status based on successful payments."""
 
@@ -933,17 +806,15 @@ def update_invoice_status(
 
 
 def create_invoice(
-        session: Session,
-        member_id: int,
+    session: Session,
+    member_id: int,
 ) -> Invoice:
     """Generate a new invoice for an existing member."""
 
     member = session.get(Member, member_id)
 
     if member is None:
-        raise ValueError(
-            f"Member {member_id} does not exist."
-        )
+        raise ValueError(f"Member {member_id} does not exist.")
 
     invoice = Invoice(
         member_id=member_id,
@@ -957,11 +828,11 @@ def create_invoice(
 
 
 def add_invoice_item(
-        session: Session,
-        invoice_id: int,
-        description: str,
-        quantity: int,
-        unit_price,
+    session: Session,
+    invoice_id: int,
+    description: str,
+    quantity: int,
+    unit_price,
 ) -> InvoiceItem:
     """Add a charge to an existing invoice."""
 
@@ -971,30 +842,18 @@ def add_invoice_item(
     )
 
     if invoice.status == "paid":
-        raise ValueError(
-            "Cannot add charges to a fully paid invoice."
-        )
+        raise ValueError("Cannot add charges to a fully paid invoice.")
 
     description = description.strip()
 
     if not description:
-        raise ValueError(
-            "Item description cannot be empty."
-        )
+        raise ValueError("Item description cannot be empty.")
 
     if len(description) > 255:
-        raise ValueError(
-            "Description cannot exceed 255 characters."
-        )
+        raise ValueError("Description cannot exceed 255 characters.")
 
-    if (
-            not isinstance(quantity, int)
-            or isinstance(quantity, bool)
-            or quantity <= 0
-    ):
-        raise ValueError(
-            "Quantity must be a positive integer."
-        )
+    if not isinstance(quantity, int) or isinstance(quantity, bool) or quantity <= 0:
+        raise ValueError("Quantity must be a positive integer.")
 
     unit_price = validate_money(unit_price)
 
@@ -1017,11 +876,11 @@ def add_invoice_item(
 
 
 def record_payment(
-        session: Session,
-        invoice_id: int,
-        amount,
-        payment_method: str,
-        successful: bool = True,
+    session: Session,
+    invoice_id: int,
+    amount,
+    payment_method: str,
+    successful: bool = True,
 ) -> Payment:
     """Simulate and record a payment against an invoice."""
 
@@ -1041,14 +900,10 @@ def record_payment(
     }
 
     if payment_method not in allowed_methods:
-        raise ValueError(
-            "Payment method must be cash, credit or debit."
-        )
+        raise ValueError("Payment method must be cash, credit or debit.")
 
     if invoice.status == "paid":
-        raise ValueError(
-            "This invoice has already been fully paid."
-        )
+        raise ValueError("This invoice has already been fully paid.")
 
     total = calculate_invoice_total(
         session,
@@ -1056,9 +911,7 @@ def record_payment(
     )
 
     if total <= 0:
-        raise ValueError(
-            "Cannot pay an invoice without line items."
-        )
+        raise ValueError("Cannot pay an invoice without line items.")
 
     balance = calculate_balance_due(
         session,
@@ -1066,10 +919,7 @@ def record_payment(
     )
 
     if amount > balance:
-        raise ValueError(
-            f"Payment exceeds the outstanding balance "
-            f"of ${balance:.2f}."
-        )
+        raise ValueError(f"Payment exceeds the outstanding balance of ${balance:.2f}.")
 
     payment = Payment(
         invoice_id=invoice_id,
@@ -1090,8 +940,8 @@ def record_payment(
 
 
 def view_invoice(
-        session: Session,
-        invoice_id: int,
+    session: Session,
+    invoice_id: int,
 ) -> dict:
     """Return invoice details, charges and payment history."""
 
@@ -1101,9 +951,7 @@ def view_invoice(
     )
 
     if invoice is None:
-        raise ValueError(
-            f"Invoice {invoice_id} does not exist."
-        )
+        raise ValueError(f"Invoice {invoice_id} does not exist.")
 
     total = calculate_invoice_total(
         session,
@@ -1135,8 +983,8 @@ def view_invoice(
 
 
 def list_invoices(
-        session: Session,
-        member_id: int | None = None,
+    session: Session,
+    member_id: int | None = None,
 ) -> list[Invoice]:
     """List all invoices or invoices for a specific member."""
 
@@ -1144,9 +992,7 @@ def list_invoices(
         return get_all_invoices(session)
 
     if session.get(Member, member_id) is None:
-        raise ValueError(
-            f"Member {member_id} does not exist."
-        )
+        raise ValueError(f"Member {member_id} does not exist.")
 
     return get_member_invoices(
         session,
@@ -1155,7 +1001,7 @@ def list_invoices(
 
 
 def list_outstanding_invoices(
-        session: Session,
+    session: Session,
 ) -> list[Invoice]:
     """List invoices with an outstanding balance."""
 
@@ -1165,20 +1011,19 @@ def list_outstanding_invoices(
         if calculate_balance_due(
             session,
             invoice.invoice_id,
-        ) > 0
+        )
+        > 0
     ]
 
 
 def view_payment_history(
-        session: Session,
-        invoice_id: int,
+    session: Session,
+    invoice_id: int,
 ) -> list[Payment]:
     """Return all successful and failed payment attempts."""
 
     if get_invoice(session, invoice_id) is None:
-        raise ValueError(
-            f"Invoice {invoice_id} does not exist."
-        )
+        raise ValueError(f"Invoice {invoice_id} does not exist.")
 
     return get_invoice_payments(
         session,

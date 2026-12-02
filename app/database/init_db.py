@@ -13,9 +13,7 @@ def init_db() -> None:
     import app.models  # noqa: F401
 
     with engine.begin() as connection:
-        connection.execute(
-            text("CREATE EXTENSION IF NOT EXISTS btree_gist")
-        )
+        connection.execute(text("CREATE EXTENSION IF NOT EXISTS btree_gist"))
 
     Base.metadata.create_all(bind=engine)
 

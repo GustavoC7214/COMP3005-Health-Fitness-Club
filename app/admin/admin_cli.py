@@ -4,29 +4,28 @@ from datetime import datetime
 
 from sqlalchemy.exc import SQLAlchemyError
 
-from app.database.connection import get_db_session
-
 from app.admin.admin_service import (
-    create_room,
-    list_rooms,
+    add_invoice_item,
     assign_room_to_class,
     assign_room_to_pt_session,
-    view_room_schedule,
-    list_trainers,
-    list_classes,
-    create_group_class,
-    update_group_class,
+    calculate_balance_due,
     cancel_group_class,
     complete_group_class,
+    create_group_class,
     create_invoice,
-    add_invoice_item,
-    record_payment,
-    view_invoice,
+    create_room,
+    list_classes,
     list_invoices,
     list_outstanding_invoices,
+    list_rooms,
+    list_trainers,
+    record_payment,
+    update_group_class,
+    view_invoice,
     view_payment_history,
-    calculate_balance_due,
+    view_room_schedule,
 )
+from app.database.connection import get_db_session
 
 
 def read_integer(prompt: str) -> int:
@@ -59,10 +58,7 @@ def print_rooms(session) -> None:
         return
 
     for room in rooms:
-        print(
-            f"Room {room.room_id}: {room.name} | "
-            f"Capacity: {room.capacity}"
-        )
+        print(f"Room {room.room_id}: {room.name} | Capacity: {room.capacity}")
 
 
 def print_trainers(session) -> None:
@@ -88,10 +84,7 @@ def print_classes(session) -> None:
         return
 
     for group_class in classes:
-        print(
-            f"\nClass {group_class.class_id}: "
-            f"{group_class.name}"
-        )
+        print(f"\nClass {group_class.class_id}: {group_class.name}")
 
         print(f"Trainer ID: {group_class.trainer_id}")
         print(f"Room ID: {group_class.room_id}")
@@ -105,7 +98,6 @@ def room_booking_menu() -> None:
     """Run the room booking submenu."""
 
     while True:
-
         print("\n=== Room Booking ===")
         print("1. Create room")
         print("2. List rooms")
@@ -123,9 +115,7 @@ def room_booking_menu() -> None:
             message = None
 
             with get_db_session() as session:
-
                 if choice == "1":
-
                     name = input("Room name: ")
                     capacity = read_integer("Room capacity: ")
 
@@ -135,16 +125,12 @@ def room_booking_menu() -> None:
                         capacity,
                     )
 
-                    message = (
-                        f"Room {room.room_id} created successfully."
-                    )
+                    message = f"Room {room.room_id} created successfully."
 
                 elif choice == "2":
-
                     print_rooms(session)
 
                 elif choice == "3":
-
                     print_classes(session)
                     print_rooms(session)
 
@@ -158,12 +144,10 @@ def room_booking_menu() -> None:
                     )
 
                     message = (
-                        f"Room {room_id} assigned to "
-                        f"class {group_class.class_id}."
+                        f"Room {room_id} assigned to class {group_class.class_id}."
                     )
 
                 elif choice == "4":
-
                     print_rooms(session)
 
                     session_id = read_integer("PT session ID: ")
@@ -176,12 +160,10 @@ def room_booking_menu() -> None:
                     )
 
                     message = (
-                        f"Room {room_id} assigned to "
-                        f"PT session {booking.session_id}."
+                        f"Room {room_id} assigned to PT session {booking.session_id}."
                     )
 
                 elif choice == "5":
-
                     print_rooms(session)
 
                     room_id = read_integer("Room ID: ")
@@ -195,11 +177,7 @@ def room_booking_menu() -> None:
                         print("No bookings found.")
 
                     for booking in bookings:
-
-                        print(
-                            f"\n{booking['type']}: "
-                            f"{booking['name']}"
-                        )
+                        print(f"\n{booking['type']}: {booking['name']}")
 
                         print(f"Start: {booking['start_time']}")
                         print(f"End: {booking['end_time']}")
@@ -219,7 +197,6 @@ def class_management_menu() -> None:
     """Run the group class management submenu."""
 
     while True:
-
         print("\n=== Class Management ===")
         print("All scheduling times are in UTC.")
         print("1. Create group class")
@@ -238,9 +215,7 @@ def class_management_menu() -> None:
             message = None
 
             with get_db_session() as session:
-
                 if choice == "1":
-
                     print_trainers(session)
                     print_rooms(session)
 
@@ -262,17 +237,12 @@ def class_management_menu() -> None:
                         end_time=end_time,
                     )
 
-                    message = (
-                        f"Class {group_class.class_id} "
-                        f"created successfully."
-                    )
+                    message = f"Class {group_class.class_id} created successfully."
 
                 elif choice == "2":
-
                     print_classes(session)
 
                 elif choice == "3":
-
                     print_classes(session)
 
                     class_id = read_integer("Class ID: ")
@@ -299,13 +269,9 @@ def class_management_menu() -> None:
                         end_time=end_time,
                     )
 
-                    message = (
-                        f"Class {group_class.class_id} "
-                        f"updated successfully."
-                    )
+                    message = f"Class {group_class.class_id} updated successfully."
 
                 elif choice == "4":
-
                     print_classes(session)
 
                     class_id = read_integer("Class ID: ")
@@ -315,13 +281,9 @@ def class_management_menu() -> None:
                         class_id,
                     )
 
-                    message = (
-                        f"Class {group_class.class_id} "
-                        f"cancelled successfully."
-                    )
+                    message = f"Class {group_class.class_id} cancelled successfully."
 
                 elif choice == "5":
-
                     print_classes(session)
 
                     class_id = read_integer("Class ID: ")
@@ -331,10 +293,7 @@ def class_management_menu() -> None:
                         class_id,
                     )
 
-                    message = (
-                        f"Class {group_class.class_id} "
-                        f"marked as completed."
-                    )
+                    message = f"Class {group_class.class_id} marked as completed."
 
                 else:
                     print("Invalid option.")
@@ -364,7 +323,6 @@ def print_invoice_details(session, invoice_id: int) -> None:
         print("No line items.")
 
     for item in details["items"]:
-
         subtotal = item.quantity * item.unit_price
 
         print(
@@ -386,7 +344,6 @@ def print_invoice_details(session, invoice_id: int) -> None:
         print("No payments recorded.")
 
     for payment in details["payments"]:
-
         print(
             f"Payment {payment.payment_id} | "
             f"${payment.amount:.2f} | "
@@ -406,7 +363,6 @@ def print_invoice_list(session, invoices) -> None:
         return
 
     for invoice in invoices:
-
         balance = calculate_balance_due(
             session,
             invoice.invoice_id,
@@ -424,7 +380,6 @@ def billing_payment_menu() -> None:
     """Run the billing and payment submenu."""
 
     while True:
-
         print("\n=== Billing & Payment ===")
         print("1. Create invoice")
         print("2. Add invoice line item")
@@ -445,9 +400,7 @@ def billing_payment_menu() -> None:
             message = None
 
             with get_db_session() as session:
-
                 if choice == "1":
-
                     member_id = read_integer("Member ID: ")
 
                     invoice = create_invoice(
@@ -455,13 +408,9 @@ def billing_payment_menu() -> None:
                         member_id,
                     )
 
-                    message = (
-                        f"Invoice {invoice.invoice_id} "
-                        f"created successfully."
-                    )
+                    message = f"Invoice {invoice.invoice_id} created successfully."
 
                 elif choice == "2":
-
                     invoice_id = read_integer("Invoice ID: ")
                     description = input("Item description: ")
                     quantity = read_integer("Quantity: ")
@@ -475,13 +424,9 @@ def billing_payment_menu() -> None:
                         unit_price,
                     )
 
-                    message = (
-                        f"Line item {item.item_id} "
-                        f"added successfully."
-                    )
+                    message = f"Line item {item.item_id} added successfully."
 
                 elif choice == "3":
-
                     invoice_id = read_integer("Invoice ID: ")
 
                     print_invoice_details(
@@ -491,13 +436,11 @@ def billing_payment_menu() -> None:
 
                     amount = input("Payment amount: $").strip()
 
-                    method = input(
-                        "Payment method (cash/credit/debit): "
-                    ).strip()
+                    method = input("Payment method (cash/credit/debit): ").strip()
 
-                    result = input(
-                        "Simulate successful payment? (y/n): "
-                    ).strip().lower()
+                    result = (
+                        input("Simulate successful payment? (y/n): ").strip().lower()
+                    )
 
                     if result not in {"y", "n"}:
                         raise ValueError("Enter y or n.")
@@ -516,7 +459,6 @@ def billing_payment_menu() -> None:
                     )
 
                 elif choice == "4":
-
                     invoice_id = read_integer("Invoice ID: ")
 
                     print_invoice_details(
@@ -525,7 +467,6 @@ def billing_payment_menu() -> None:
                     )
 
                 elif choice == "5":
-
                     invoices = list_invoices(session)
 
                     print_invoice_list(
@@ -534,7 +475,6 @@ def billing_payment_menu() -> None:
                     )
 
                 elif choice == "6":
-
                     member_id = read_integer("Member ID: ")
 
                     invoices = list_invoices(
@@ -548,7 +488,6 @@ def billing_payment_menu() -> None:
                     )
 
                 elif choice == "7":
-
                     invoices = list_outstanding_invoices(
                         session,
                     )
@@ -559,7 +498,6 @@ def billing_payment_menu() -> None:
                     )
 
                 elif choice == "8":
-
                     invoice_id = read_integer("Invoice ID: ")
 
                     payments = view_payment_history(
@@ -571,7 +509,6 @@ def billing_payment_menu() -> None:
                         print("No payments found.")
 
                     for payment in payments:
-
                         print(
                             f"Payment {payment.payment_id} | "
                             f"${payment.amount:.2f} | "
@@ -604,7 +541,6 @@ def run_admin_cli() -> None:
     """Run the administrative command-line interface."""
 
     while True:
-
         show_menu()
 
         choice = input("Select an option: ").strip()

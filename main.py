@@ -4,9 +4,9 @@ import argparse
 
 from sqlalchemy.exc import SQLAlchemyError
 
+from app.admin.admin_cli import run_admin_cli
 from app.members.member_cli import run_member_cli
 from app.trainers.trainer_cli import run_trainer_cli
-from app.admin.admin_cli import run_admin_cli
 
 
 def show_main_menu() -> None:
@@ -89,8 +89,8 @@ def main() -> int:
             print(f"Demo member ID: {member_id}")
 
         if args.seed_admin_demo:
-            from app.database.connection import get_db_session
             from app.database.admin_setup import seed_admin_demo
+            from app.database.connection import get_db_session
 
             with get_db_session() as session:
                 demo = seed_admin_demo(session)
@@ -100,11 +100,7 @@ def main() -> int:
             for label, values in demo.items():
                 print(f"{label}: {values}")
 
-        if (
-                not args.init_db
-                and not args.seed_demo
-                and not args.seed_admin_demo
-        ):
+        if not args.init_db and not args.seed_demo and not args.seed_admin_demo:
             run_main_menu()
 
         return 0

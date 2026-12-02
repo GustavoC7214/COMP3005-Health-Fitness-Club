@@ -22,21 +22,11 @@ class Trainer(Base):
 
     __tablename__ = "trainers"
 
-    trainer_id: Mapped[int] = mapped_column(
-        Integer, primary_key=True
-    )
-    first_name: Mapped[str] = mapped_column(
-        String(100), nullable=False
-    )
-    last_name: Mapped[str] = mapped_column(
-        String(100), nullable=False
-    )
-    email: Mapped[str] = mapped_column(
-        String(255), unique=True, nullable=False
-    )
-    specialization: Mapped[str] = mapped_column(
-        String(255), nullable=False
-    )
+    trainer_id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    first_name: Mapped[str] = mapped_column(String(100), nullable=False)
+    last_name: Mapped[str] = mapped_column(String(100), nullable=False)
+    email: Mapped[str] = mapped_column(String(255), unique=True, nullable=False)
+    specialization: Mapped[str] = mapped_column(String(255), nullable=False)
 
     availability_slots: Mapped[list["TrainerAvailability"]] = relationship(
         back_populates="trainer",
@@ -53,19 +43,13 @@ class TrainerAvailability(Base):
 
     __tablename__ = "trainer_availability"
 
-    availability_id: Mapped[int] = mapped_column(
-        Integer, primary_key=True
-    )
+    availability_id: Mapped[int] = mapped_column(Integer, primary_key=True)
     trainer_id: Mapped[int] = mapped_column(
         ForeignKey("trainers.trainer_id"),
         nullable=False,
     )
-    start_time: Mapped[datetime] = mapped_column(
-        DateTime, nullable=False
-    )
-    end_time: Mapped[datetime] = mapped_column(
-        DateTime, nullable=False
-    )
+    start_time: Mapped[datetime] = mapped_column(DateTime, nullable=False)
+    end_time: Mapped[datetime] = mapped_column(DateTime, nullable=False)
 
     trainer: Mapped["Trainer"] = relationship(
         back_populates="availability_slots",
@@ -95,9 +79,7 @@ class PTSession(Base):
 
     __tablename__ = "pt_sessions"
 
-    session_id: Mapped[int] = mapped_column(
-        Integer, primary_key=True
-    )
+    session_id: Mapped[int] = mapped_column(Integer, primary_key=True)
     trainer_id: Mapped[int] = mapped_column(
         ForeignKey("trainers.trainer_id"),
         nullable=False,
@@ -110,12 +92,8 @@ class PTSession(Base):
         ForeignKey("rooms.room_id", ondelete="RESTRICT"),
         nullable=True,
     )
-    start_time: Mapped[datetime] = mapped_column(
-        DateTime, nullable=False
-    )
-    end_time: Mapped[datetime] = mapped_column(
-        DateTime, nullable=False
-    )
+    start_time: Mapped[datetime] = mapped_column(DateTime, nullable=False)
+    end_time: Mapped[datetime] = mapped_column(DateTime, nullable=False)
     status: Mapped[str] = mapped_column(
         String(20),
         nullable=False,

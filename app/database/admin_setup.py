@@ -6,35 +6,31 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.admin.admin_service import (
-    create_room,
-    create_group_class,
-    register_for_class,
-    cancel_class_registration,
-    create_invoice,
     add_invoice_item,
+    cancel_class_registration,
+    create_group_class,
+    create_invoice,
+    create_room,
     record_payment,
+    register_for_class,
 )
-
 from app.database.member_setup import seed_member_demo
 from app.members.member_service import register_member
-
-from app.models.admin import Room, Invoice, InvoiceItem
+from app.models.admin import Invoice, InvoiceItem, Room
 from app.models.member import Member
 from app.models.member_attendance import GroupClass
 from app.models.trainer import Trainer, TrainerAvailability
 
 
 def get_or_create_demo_member(
-        session: Session,
-        first_name: str,
-        last_name: str,
-        email: str,
+    session: Session,
+    first_name: str,
+    last_name: str,
+    email: str,
 ) -> Member:
     """Reuse an existing demonstration member or create one."""
 
-    member = session.scalar(
-        select(Member).where(Member.email == email)
-    )
+    member = session.scalar(select(Member).where(Member.email == email))
 
     if member is None:
         member = register_member(
@@ -49,15 +45,13 @@ def get_or_create_demo_member(
 
 
 def get_or_create_demo_room(
-        session: Session,
-        name: str,
-        capacity: int,
+    session: Session,
+    name: str,
+    capacity: int,
 ) -> Room:
     """Reuse an existing demonstration room or create one."""
 
-    room = session.scalar(
-        select(Room).where(Room.name == name)
-    )
+    room = session.scalar(select(Room).where(Room.name == name))
 
     if room is None:
         room = create_room(session, name, capacity)
@@ -66,20 +60,17 @@ def get_or_create_demo_room(
 
 
 def get_or_create_demo_trainer(
-        session: Session,
-        first_name: str,
-        last_name: str,
-        email: str,
-        specialization: str,
+    session: Session,
+    first_name: str,
+    last_name: str,
+    email: str,
+    specialization: str,
 ) -> Trainer:
     """Create trainer records required by demonstration classes."""
 
-    trainer = session.scalar(
-        select(Trainer).where(Trainer.email == email)
-    )
+    trainer = session.scalar(select(Trainer).where(Trainer.email == email))
 
     if trainer is None:
-
         trainer = Trainer(
             first_name=first_name,
             last_name=last_name,
@@ -94,10 +85,10 @@ def get_or_create_demo_trainer(
 
 
 def ensure_trainer_availability(
-        session: Session,
-        trainer_id: int,
-        start_time: datetime,
-        end_time: datetime,
+    session: Session,
+    trainer_id: int,
+    start_time: datetime,
+    end_time: datetime,
 ) -> None:
     """Ensure a trainer has an available demonstration time slot."""
 
@@ -110,12 +101,11 @@ def ensure_trainer_availability(
             TrainerAvailability.trainer_id == trainer_id,
             TrainerAvailability.start_time <= start,
             TrainerAvailability.end_time >= end,
-            )
+        )
         .limit(1)
     )
 
     if existing is None:
-
         availability = TrainerAvailability(
             trainer_id=trainer_id,
             start_time=start,
@@ -127,13 +117,13 @@ def ensure_trainer_availability(
 
 
 def get_or_create_demo_class(
-        session: Session,
-        name: str,
-        trainer_id: int,
-        room_id: int,
-        capacity: int,
-        start_time: datetime,
-        end_time: datetime,
+    session: Session,
+    name: str,
+    trainer_id: int,
+    room_id: int,
+    capacity: int,
+    start_time: datetime,
+    end_time: datetime,
 ) -> tuple[GroupClass, bool]:
     """Return a demonstration class and whether it was created."""
 
@@ -168,12 +158,12 @@ def get_or_create_demo_class(
 
 
 def create_demo_invoice(
-        session: Session,
-        member_id: int,
-        description: str,
-        amount: str,
-        payment_amount: str | None = None,
-        failed_payment: bool = False,
+    session: Session,
+    member_id: int,
+    description: str,
+    amount: str,
+    payment_amount: str | None = None,
+    failed_payment: bool = False,
 ) -> Invoice:
     """Create an invoice and optional simulated payments."""
 
@@ -182,11 +172,11 @@ def create_demo_invoice(
         .join(
             InvoiceItem,
             Invoice.invoice_id == InvoiceItem.invoice_id,
-            )
+        )
         .where(
             Invoice.member_id == member_id,
             InvoiceItem.description == description,
-            )
+        )
         .order_by(Invoice.invoice_id)
         .limit(1)
     )
@@ -301,7 +291,7 @@ def seed_admin_demo(session: Session) -> dict:
         15,
         yoga_start,
         yoga_start + timedelta(hours=1),
-        )
+    )
 
     # HIIT Training.
     hiit, hiit_created = get_or_create_demo_class(
@@ -312,7 +302,7 @@ def seed_admin_demo(session: Session) -> dict:
         25,
         hiit_start,
         hiit_start + timedelta(hours=1),
-        )
+    )
 
     # Pilates intentionally has a small capacity.
     pilates, pilates_created = get_or_create_demo_class(
@@ -323,7 +313,7 @@ def seed_admin_demo(session: Session) -> dict:
         2,
         pilates_start,
         pilates_start + timedelta(hours=1),
-        )
+    )
 
     # Create registrations only for newly seeded classes.
     if yoga_created:
@@ -334,7 +324,6 @@ def seed_admin_demo(session: Session) -> dict:
         )
 
     if hiit_created:
-
         register_for_class(
             session,
             member1_id,
@@ -348,7 +337,6 @@ def seed_admin_demo(session: Session) -> dict:
         )
 
     if pilates_created:
-
         register_for_class(
             session,
             member1_id,

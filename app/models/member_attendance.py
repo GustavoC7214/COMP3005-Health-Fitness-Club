@@ -22,12 +22,8 @@ class GroupClass(Base):
 
     __tablename__ = "group_classes"
 
-    class_id: Mapped[int] = mapped_column(
-        Integer, primary_key=True
-    )
-    name: Mapped[str] = mapped_column(
-        String(150), nullable=False
-    )
+    class_id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    name: Mapped[str] = mapped_column(String(150), nullable=False)
     trainer_id: Mapped[int | None] = mapped_column(
         ForeignKey("trainers.trainer_id", ondelete="RESTRICT"),
         nullable=True,
@@ -45,9 +41,7 @@ class GroupClass(Base):
     start_time: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False
     )
-    end_time: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), nullable=False
-    )
+    end_time: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     status: Mapped[str] = mapped_column(
         String(20),
         nullable=False,
@@ -120,9 +114,7 @@ class ClassAttendance(Base):
 
     member: Mapped[Member] = relationship()
 
-    group_class: Mapped[GroupClass] = relationship(
-        back_populates="attendance"
-    )
+    group_class: Mapped[GroupClass] = relationship(back_populates="attendance")
 
     __table_args__ = (
         CheckConstraint(

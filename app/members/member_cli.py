@@ -4,6 +4,12 @@ import os
 
 from sqlalchemy.exc import SQLAlchemyError
 
+from app.admin.admin_service import (
+    cancel_class_registration,
+    list_available_classes,
+    register_for_class,
+    view_member_registrations,
+)
 from app.database.connection import get_db_session
 from app.members.member_queries import DashboardIntegrations
 from app.members.member_service import (
@@ -15,13 +21,6 @@ from app.members.member_service import (
     register_member,
     update_fitness_goal,
     update_profile,
-)
-
-from app.admin.admin_service import (
-    list_available_classes,
-    register_for_class,
-    cancel_class_registration,
-    view_member_registrations,
 )
 
 
@@ -165,6 +164,7 @@ def _dashboard(session, integrations):
     for note in dashboard.integration_notes:
         print(note)
 
+
 def _group_classes(session):
     """Allow members to register for and cancel group classes."""
 
@@ -181,7 +181,6 @@ def _group_classes(session):
         return None
 
     if choice == "1":
-
         classes = list_available_classes(session)
 
         if not classes:
@@ -189,10 +188,7 @@ def _group_classes(session):
             return None
 
         for group_class in classes:
-            print(
-                f"\nClass {group_class.class_id}: "
-                f"{group_class.name}"
-            )
+            print(f"\nClass {group_class.class_id}: {group_class.name}")
             print(f"Trainer ID: {group_class.trainer_id}")
             print(f"Room ID: {group_class.room_id}")
             print(f"Capacity: {group_class.capacity}")
@@ -202,7 +198,6 @@ def _group_classes(session):
         return None
 
     if choice == "2":
-
         member_id = _id()
 
         classes = list_available_classes(session)
@@ -232,7 +227,6 @@ def _group_classes(session):
         )
 
     if choice == "3":
-
         member_id = _id()
 
         registrations = view_member_registrations(
@@ -265,13 +259,9 @@ def _group_classes(session):
             class_id,
         )
 
-        return (
-            f"Registration for class {class_id} "
-            f"cancelled successfully."
-        )
+        return f"Registration for class {class_id} cancelled successfully."
 
     if choice == "4":
-
         member_id = _id()
 
         registrations = view_member_registrations(
@@ -284,13 +274,9 @@ def _group_classes(session):
             return None
 
         for registration in registrations:
-
             group_class = registration.group_class
 
-            print(
-                f"\nClass {registration.class_id}: "
-                f"{group_class.name}"
-            )
+            print(f"\nClass {registration.class_id}: {group_class.name}")
             print(f"Start: {group_class.start_time}")
             print(f"End: {group_class.end_time}")
             print(f"Class status: {group_class.status}")
@@ -300,6 +286,7 @@ def _group_classes(session):
         return None
 
     raise ValueError("Select a listed group class action.")
+
 
 def run_member_cli(*, integrations: DashboardIntegrations | None = None):
     integrations = integrations or DashboardIntegrations(
