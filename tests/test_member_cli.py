@@ -17,7 +17,7 @@ def feed(monkeypatch, answers):
 def test_cli_recovers_from_invalid_menu(monkeypatch, capsys):
     feed(monkeypatch, ["bad", "0"])
     cli.run_member_cli()
-    assert "Select 0, 1, 2, 3, or 4." in capsys.readouterr().out
+    assert "Select 0, 1, 2, 3, 4, or 5." in capsys.readouterr().out
 
 
 def test_cli_handles_input_error(monkeypatch, capsys):
