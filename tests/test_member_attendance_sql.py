@@ -88,8 +88,8 @@ def test_attendance_query_and_constraints_in_postgresql(tmp_path):
         BEGIN INSERT INTO class_attendance VALUES (1,999,'attended',now()); RAISE EXCEPTION 'orphan class accepted'; EXCEPTION WHEN foreign_key_violation THEN NULL; END;
         BEGIN INSERT INTO class_attendance VALUES (3,1,'invalid',now()); RAISE EXCEPTION 'bad attendance status'; EXCEPTION WHEN check_violation THEN NULL; END;
         BEGIN INSERT INTO group_classes(name,start_time,end_time) VALUES ('Bad',now(),now()); RAISE EXCEPTION 'invalid time'; EXCEPTION WHEN check_violation THEN NULL; END;
-        BEGIN DELETE FROM members WHERE member_id=1; RAISE EXCEPTION 'history member deleted'; EXCEPTION WHEN foreign_key_violation THEN NULL; END;
-        BEGIN DELETE FROM group_classes WHERE class_id=1; RAISE EXCEPTION 'history class deleted'; EXCEPTION WHEN foreign_key_violation THEN NULL; END;
+        BEGIN DELETE FROM members WHERE member_id=1; RAISE EXCEPTION 'history member deleted'; EXCEPTION WHEN foreign_key_violation OR restrict_violation THEN NULL; END;
+        BEGIN DELETE FROM group_classes WHERE class_id=1; RAISE EXCEPTION 'history class deleted'; EXCEPTION WHEN foreign_key_violation OR restrict_violation THEN NULL; END;
         END $$;""",
         "ROLLBACK;",
         "SELECT 'member1_attendance_sql_passed';",

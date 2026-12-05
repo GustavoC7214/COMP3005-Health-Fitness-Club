@@ -400,6 +400,29 @@ def update_group_class(
         exclude_class_id=class_id,
     )
 
+    # Retrieve registered members in a deterministic order.
+    member_ids = list(
+        session.scalars(
+            select(ClassAttendance.member_id)
+            .where(
+                ClassAttendance.class_id == class_id,
+                ClassAttendance.status == "registered",
+            )
+            .order_by(ClassAttendance.member_id)
+        )
+    )
+
+    # Coordinate class updates with PT bookings and registrations.
+    if member_ids:
+        list(
+            session.scalars(
+                select(Member)
+                .where(Member.member_id.in_(member_ids))
+                .order_by(Member.member_id)
+                .with_for_update()
+            )
+        )
+
     validate_room_booking(
         session=session,
         room_id=room_id,
@@ -409,18 +432,8 @@ def update_group_class(
         exclude_class_id=class_id,
     )
 
-    # Ensure registered members are available
-    # at the requested new time.
-    registrations = session.scalars(
-        select(ClassAttendance).where(
-            ClassAttendance.class_id == class_id,
-            ClassAttendance.status == "registered",
-        )
-    )
-
-    for registration in registrations:
-        member_id = registration.member_id
-
+    # Ensure registered members are available at the requested new time.
+    for member_id in member_ids:
         if (
             get_member_class_conflict(
                 session,
@@ -536,21 +549,21 @@ def register_for_class(
 ) -> ClassAttendance:
     """Register a member for a group fitness class."""
 
-    # Lock the member to serialize registration requests.
-    member = session.scalar(
-        select(Member).where(Member.member_id == member_id).with_for_update()
-    )
-
-    if member is None:
-        raise ValueError(f"Member {member_id} does not exist.")
-
-    # Lock the class to prevent concurrent overbooking.
+    # Lock the class before the member to coordinate with class updates.
     group_class = session.scalar(
         select(GroupClass).where(GroupClass.class_id == class_id).with_for_update()
     )
 
     if group_class is None:
         raise ValueError(f"Class {class_id} does not exist.")
+
+    # Serialize scheduling requests for this member.
+    member = session.scalar(
+        select(Member).where(Member.member_id == member_id).with_for_update()
+    )
+
+    if member is None:
+        raise ValueError(f"Member {member_id} does not exist.")
 
     if group_class.status != "scheduled":
         raise ValueError("This class is not open for registration.")

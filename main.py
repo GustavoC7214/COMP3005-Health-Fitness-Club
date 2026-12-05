@@ -71,6 +71,12 @@ def main() -> int:
         help="Insert Member 3 demonstration data using ORM",
     )
 
+    parser.add_argument(
+        "--seed-trainer-demo",
+        action="store_true",
+        help="Insert integrated trainer demonstration data using ORM",
+    )
+
     args = parser.parse_args()
 
     try:
@@ -100,7 +106,24 @@ def main() -> int:
             for label, values in demo.items():
                 print(f"{label}: {values}")
 
-        if not args.init_db and not args.seed_demo and not args.seed_admin_demo:
+        if args.seed_trainer_demo:
+            from app.database.connection import get_db_session
+            from app.database.trainer_setup import seed_trainer_demo
+
+            with get_db_session() as session:
+                demo = seed_trainer_demo(session)
+
+            print("Integrated trainer demo data created successfully.")
+
+            for label, values in demo.items():
+                print(f"{label}: {values}")
+
+        if not (
+            args.init_db
+            or args.seed_demo
+            or args.seed_admin_demo
+            or args.seed_trainer_demo
+        ):
             run_main_menu()
 
         return 0

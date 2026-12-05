@@ -1,0 +1,169 @@
+@startuml
+title Health and Fitness Club Management System\nIntegrated Entity-Relationship Diagram
+hide circle
+hide methods
+skinparam linetype polyline
+skinparam shadowing false
+skinparam backgroundColor white
+skinparam defaultFontName Helvetica
+skinparam defaultFontSize 13
+skinparam ArrowColor #475569
+skinparam nodesep 40
+skinparam ranksep 65
+skinparam roundcorner 8
+skinparam classAttributeIconSize 0
+top to bottom direction
+
+entity "Member\n(members)" as Member #E8F1FA {
+  * member_id : INTEGER <<PK>>
+  --
+  * first_name : VARCHAR(100)
+  * last_name : VARCHAR(100)
+  * email : VARCHAR(255) <<UK>>
+  * date_of_birth : DATE
+    gender : VARCHAR(50) <<optional>>
+    phone : VARCHAR(30) <<optional>>
+  * created_at : TIMESTAMPTZ
+}
+
+entity "FitnessGoal\n(fitness_goals)" as FitnessGoal #E8F1FA {
+  * goal_id : INTEGER <<PK>>
+  --
+  * member_id : INTEGER <<FK>>
+  * target_weight_kg : NUMERIC(6, 2)
+    baseline_weight_kg : NUMERIC(6, 2) <<optional>>
+    target_date : DATE <<optional>>
+  * status : VARCHAR(20)
+  * created_at : TIMESTAMPTZ
+  * updated_at : TIMESTAMPTZ
+}
+
+entity "HealthMetric\n(health_metrics)" as HealthMetric #E8F1FA {
+  * metric_id : INTEGER <<PK>>
+  --
+  * member_id : INTEGER <<FK>>
+  * recorded_at : TIMESTAMPTZ
+    weight_kg : NUMERIC(6, 2) <<optional>>
+    height_cm : NUMERIC(5, 2) <<optional>>
+    heart_rate_bpm : INTEGER <<optional>>
+}
+
+entity "Trainer\n(trainers)" as Trainer #E8F5E9 {
+  * trainer_id : INTEGER <<PK>>
+  --
+  * first_name : VARCHAR(100)
+  * last_name : VARCHAR(100)
+  * email : VARCHAR(255) <<UK>>
+  * specialization : VARCHAR(255)
+}
+
+entity "TrainerAvailability\n(trainer_availability)" as TrainerAvailability #E8F5E9 {
+  * availability_id : INTEGER <<PK>>
+  --
+  * trainer_id : INTEGER <<FK>>
+  * start_time : TIMESTAMP
+  * end_time : TIMESTAMP
+}
+
+entity "PTSession\n(pt_sessions)" as PTSession #E8F5E9 {
+  * session_id : INTEGER <<PK>>
+  --
+  * trainer_id : INTEGER <<FK>>
+  * member_id : INTEGER <<FK>>
+    room_id : INTEGER <<FK, optional>>
+  * start_time : TIMESTAMP
+  * end_time : TIMESTAMP
+  * status : VARCHAR(20)
+}
+
+entity "Room\n(rooms)" as Room #FFF3E0 {
+  * room_id : INTEGER <<PK>>
+  --
+  * name : VARCHAR(100) <<UK>>
+  * capacity : INTEGER
+}
+
+entity "GroupClass\n(group_classes)" as GroupClass #FFF3E0 {
+  * class_id : INTEGER <<PK>>
+  --
+  * name : VARCHAR(150)
+    trainer_id : INTEGER <<FK, optional>>
+    room_id : INTEGER <<FK, optional>>
+  * capacity : INTEGER
+  * start_time : TIMESTAMPTZ
+  * end_time : TIMESTAMPTZ
+  * status : VARCHAR(20)
+}
+
+entity "ClassAttendance\n(class_attendance)" as ClassAttendance #FFF3E0 {
+  * member_id : INTEGER <<PK, FK>>
+  * class_id : INTEGER <<PK, FK>>
+  --
+  * status : VARCHAR(20)
+  * recorded_at : TIMESTAMPTZ
+}
+
+entity "Invoice\n(invoices)" as Invoice #F3E8FA {
+  * invoice_id : INTEGER <<PK>>
+  --
+  * member_id : INTEGER <<FK>>
+  * created_at : TIMESTAMPTZ
+  * status : VARCHAR(20)
+}
+
+entity "InvoiceItem\n(invoice_items)" as InvoiceItem #F3E8FA {
+  * item_id : INTEGER <<PK>>
+  --
+  * invoice_id : INTEGER <<FK>>
+  * description : VARCHAR(255)
+  * quantity : INTEGER
+  * unit_price : NUMERIC(10, 2)
+}
+
+entity "Payment\n(payments)" as Payment #F3E8FA {
+  * payment_id : INTEGER <<PK>>
+  --
+  * invoice_id : INTEGER <<FK>>
+  * amount : NUMERIC(10, 2)
+  * payment_method : VARCHAR(20)
+  * payment_date : TIMESTAMPTZ
+  * status : VARCHAR(20)
+}
+
+Member ||--o{ FitnessGoal : sets
+Member ||--o{ HealthMetric : records
+Trainer ||--o{ TrainerAvailability : provides
+Member ||--o{ PTSession : books
+Room |o--o{ PTSession : hosts
+Trainer ||--o{ PTSession : conducts
+Room |o--o{ GroupClass : hosts
+Trainer |o--o{ GroupClass : instructs
+GroupClass ||--o{ ClassAttendance : tracks
+Member ||--o{ ClassAttendance : registers
+Member ||--o{ Invoice : receives
+Invoice ||--o{ InvoiceItem : contains
+Invoice ||--o{ Payment : receives
+
+legend bottom
+PK = Primary key
+FK = Foreign key
+UK = Unique alternate key
+Required attribute (NOT NULL) = *
+optional = Nullable attribute
+TIMESTAMP = Without time zone (stored as UTC)
+TIMESTAMPTZ = With time zone
+
+Double bar = Exactly one
+Circle and bar = Zero or one
+Circle and crow's foot = Zero or many
+
+ClassAttendance has a composite primary key:
+(member_id, class_id)
+
+Blue: Member management
+Green: Trainer scheduling
+Orange: Facilities and classes
+Purple: Billing and payments
+endlegend
+
+@enduml

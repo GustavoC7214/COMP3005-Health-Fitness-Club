@@ -11,6 +11,7 @@ from app.admin.admin_service import (
     view_member_registrations,
 )
 from app.database.connection import get_db_session
+from app.members.member_pt_cli import run_member_pt_menu
 from app.members.member_queries import DashboardIntegrations
 from app.members.member_service import (
     create_fitness_goal,
@@ -22,13 +23,18 @@ from app.members.member_service import (
     update_fitness_goal,
     update_profile,
 )
+from app.trainers.schedule import format_schedule_time
+from app.utils.validators import positive_id
 
 
 def _id(prompt="Member ID: ") -> int:
+    label = prompt.strip().rstrip(":")
     try:
-        return int(input(prompt).strip())
+        value = int(input(prompt).strip())
     except ValueError as exc:
         raise ValueError("Enter a positive integer ID.") from exc
+
+    return positive_id(value, label)
 
 
 def _optional(prompt):
@@ -37,7 +43,7 @@ def _optional(prompt):
 
 def _show_metrics(metric):
     print(
-        f"Record {metric.metric_id} at {metric.recorded_at.isoformat()} | "
+        f"Record {metric.metric_id} at {format_schedule_time(metric.recorded_at)} | "
         f"weight (kg): {metric.weight_kg if metric.weight_kg is not None else 'not measured'} | "
         f"height (cm): {metric.height_cm if metric.height_cm is not None else 'not measured'} | "
         f"heart rate (bpm): {metric.heart_rate_bpm if metric.heart_rate_bpm is not None else 'not measured'}"
@@ -159,7 +165,7 @@ def _dashboard(session, integrations):
     else:
         for booking in dashboard.upcoming_sessions:
             print(
-                f"PT {booking.session_id}, trainer {booking.trainer_id}: {booking.start_time.isoformat()} - {booking.end_time.isoformat()}"
+                f"PT {booking.session_id}, trainer {booking.trainer_id}: {format_schedule_time(booking.start_time)} - {format_schedule_time(booking.end_time)}"
             )
     for note in dashboard.integration_notes:
         print(note)
@@ -192,8 +198,8 @@ def _group_classes(session):
             print(f"Trainer ID: {group_class.trainer_id}")
             print(f"Room ID: {group_class.room_id}")
             print(f"Capacity: {group_class.capacity}")
-            print(f"Start: {group_class.start_time}")
-            print(f"End: {group_class.end_time}")
+            print(f"Start: {format_schedule_time(group_class.start_time)}")
+            print(f"End: {format_schedule_time(group_class.end_time)}")
 
         return None
 
@@ -210,7 +216,7 @@ def _group_classes(session):
             print(
                 f"Class {group_class.class_id}: "
                 f"{group_class.name} | "
-                f"{group_class.start_time}"
+                f"{format_schedule_time(group_class.start_time)}"
             )
 
         class_id = _id("Class ID: ")
@@ -248,7 +254,7 @@ def _group_classes(session):
             print(
                 f"Class {registration.class_id}: "
                 f"{registration.group_class.name} | "
-                f"{registration.group_class.start_time}"
+                f"{format_schedule_time(registration.group_class.start_time)}"
             )
 
         class_id = _id("Class ID to cancel: ")
@@ -277,11 +283,11 @@ def _group_classes(session):
             group_class = registration.group_class
 
             print(f"\nClass {registration.class_id}: {group_class.name}")
-            print(f"Start: {group_class.start_time}")
-            print(f"End: {group_class.end_time}")
+            print(f"Start: {format_schedule_time(group_class.start_time)}")
+            print(f"End: {format_schedule_time(group_class.end_time)}")
             print(f"Class status: {group_class.status}")
             print(f"Registration status: {registration.status}")
-            print(f"Recorded at: {registration.recorded_at}")
+            print(f"Recorded at: {format_schedule_time(registration.recorded_at)}")
 
         return None
 
@@ -300,14 +306,15 @@ def run_member_cli(*, integrations: DashboardIntegrations | None = None):
             "3. Health History\n"
             "4. Member Dashboard\n"
             "5. Group Class Registration\n"
+            "6. Personal Training Scheduling\n"
             "0. Return to main menu"
         )
         try:
             choice = input("Select an operation: ").strip()
             if choice == "0":
                 return
-            if choice not in {"1", "2", "3", "4", "5"}:
-                print("Select 0, 1, 2, 3, 4, or 5.")
+            if choice not in {"1", "2", "3", "4", "5", "6"}:
+                print("Select 0, 1, 2, 3, 4, 5, or 6.")
                 continue
             message = None
             with get_db_session() as session:
@@ -321,6 +328,8 @@ def run_member_cli(*, integrations: DashboardIntegrations | None = None):
                     _dashboard(session, integrations)
                 elif choice == "5":
                     message = _group_classes(session)
+                elif choice == "6":
+                    message = run_member_pt_menu(session)
             # Only report writes as successful AFTER the shared context commits.
             if message:
                 print(message)

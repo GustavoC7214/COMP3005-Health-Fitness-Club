@@ -25,18 +25,29 @@ from app.admin.admin_service import (
     view_payment_history,
     view_room_schedule,
 )
+from app.admin.personnel_service import (
+    create_trainer,
+    get_class_roster,
+    record_class_attendance,
+)
 from app.database.connection import get_db_session
+from app.trainers.schedule import format_schedule_time
+from app.utils.validators import positive_id
 
 
 def read_integer(prompt: str) -> int:
-    """Read a positive integer."""
+    """Read and validate a positive 32-bit integer."""
+    label = prompt.strip().rstrip(":")
 
-    value = int(input(prompt).strip())
+    try:
+        value = int(input(prompt).strip())
+    except ValueError as exc:
+        raise ValueError("Enter a positive integer.") from exc
 
     if value <= 0:
         raise ValueError("Enter a positive integer.")
 
-    return value
+    return positive_id(value, label)
 
 
 def read_datetime(prompt: str) -> datetime:
@@ -71,11 +82,15 @@ def print_trainers(session) -> None:
         return
 
     for trainer in trainers:
-        print(f"Trainer ID: {trainer.trainer_id}")
+        print(
+            f"Trainer {trainer.trainer_id}: "
+            f"{trainer.first_name} {trainer.last_name} | "
+            f"{trainer.specialization}"
+        )
 
 
-def print_classes(session) -> None:
-    """Display all group classes."""
+def print_classes(session, *, compact: bool = False) -> None:
+    """Display group classes in detailed or compact form."""
 
     classes = list_classes(session)
 
@@ -84,13 +99,22 @@ def print_classes(session) -> None:
         return
 
     for group_class in classes:
+        if compact:
+            print(
+                f"Class {group_class.class_id}: "
+                f"{group_class.name} | "
+                f"{format_schedule_time(group_class.start_time)} | "
+                f"Status: {group_class.status}"
+            )
+            continue
+
         print(f"\nClass {group_class.class_id}: {group_class.name}")
 
         print(f"Trainer ID: {group_class.trainer_id}")
         print(f"Room ID: {group_class.room_id}")
         print(f"Capacity: {group_class.capacity}")
-        print(f"Start: {group_class.start_time}")
-        print(f"End: {group_class.end_time}")
+        print(f"Start: {format_schedule_time(group_class.start_time)}")
+        print(f"End: {format_schedule_time(group_class.end_time)}")
         print(f"Status: {group_class.status}")
 
 
@@ -179,8 +203,8 @@ def room_booking_menu() -> None:
                     for booking in bookings:
                         print(f"\n{booking['type']}: {booking['name']}")
 
-                        print(f"Start: {booking['start_time']}")
-                        print(f"End: {booking['end_time']}")
+                        print(f"Start: {format_schedule_time(booking['start_time'])}")
+                        print(f"End: {format_schedule_time(booking['end_time'])}")
                         print(f"Status: {booking['status']}")
 
                 else:
@@ -204,6 +228,8 @@ def class_management_menu() -> None:
         print("3. Update group class")
         print("4. Cancel group class")
         print("5. Complete group class")
+        print("6. View class roster")
+        print("7. Record class attendance")
         print("0. Return to admin menu")
 
         choice = input("Select an option: ").strip()
@@ -243,7 +269,7 @@ def class_management_menu() -> None:
                     print_classes(session)
 
                 elif choice == "3":
-                    print_classes(session)
+                    print_classes(session, compact=True)
 
                     class_id = read_integer("Class ID: ")
 
@@ -272,7 +298,7 @@ def class_management_menu() -> None:
                     message = f"Class {group_class.class_id} updated successfully."
 
                 elif choice == "4":
-                    print_classes(session)
+                    print_classes(session, compact=True)
 
                     class_id = read_integer("Class ID: ")
 
@@ -284,7 +310,7 @@ def class_management_menu() -> None:
                     message = f"Class {group_class.class_id} cancelled successfully."
 
                 elif choice == "5":
-                    print_classes(session)
+                    print_classes(session, compact=True)
 
                     class_id = read_integer("Class ID: ")
 
@@ -294,6 +320,36 @@ def class_management_menu() -> None:
                     )
 
                     message = f"Class {group_class.class_id} marked as completed."
+
+                elif choice == "6":
+                    print_classes(session, compact=True)
+
+                    class_id = read_integer("Class ID: ")
+                    print_class_roster(session, class_id)
+
+                elif choice == "7":
+                    print_classes(session, compact=True)
+
+                    class_id = read_integer("Class ID: ")
+                    print_class_roster(session, class_id)
+
+                    member_id = read_integer("Member ID: ")
+
+                    status = (
+                        input("Attendance outcome (attended/absent): ").strip().lower()
+                    )
+
+                    attendance = record_class_attendance(
+                        session,
+                        member_id,
+                        class_id,
+                        status,
+                    )
+
+                    message = (
+                        f"Attendance recorded for member "
+                        f"{attendance.member_id}: {attendance.status}."
+                    )
 
                 else:
                     print("Invalid option.")
@@ -314,7 +370,7 @@ def print_invoice_details(session, invoice_id: int) -> None:
 
     print(f"Invoice ID: {details['invoice_id']}")
     print(f"Member ID: {details['member_id']}")
-    print(f"Created: {details['created_at']}")
+    print(f"Created: {format_schedule_time(details['created_at'])}")
     print(f"Status: {details['status']}")
 
     print("\n--- Line Items ---")
@@ -349,7 +405,7 @@ def print_invoice_details(session, invoice_id: int) -> None:
             f"${payment.amount:.2f} | "
             f"{payment.payment_method} | "
             f"{payment.status} | "
-            f"{payment.payment_date}"
+            f"{format_schedule_time(payment.payment_date)}"
         )
 
     print("=============================")
@@ -514,8 +570,72 @@ def billing_payment_menu() -> None:
                             f"${payment.amount:.2f} | "
                             f"{payment.payment_method} | "
                             f"{payment.status} | "
-                            f"{payment.payment_date}"
+                            f"{format_schedule_time(payment.payment_date)}"
                         )
+
+                else:
+                    print("Invalid option.")
+
+            if message:
+                print(message)
+
+        except (ValueError, SQLAlchemyError) as exc:
+            print(f"Error: {exc}")
+
+
+def print_class_roster(session, class_id: int) -> None:
+    """Display registration and attendance records for a class."""
+    roster = get_class_roster(session, class_id)
+
+    if not roster:
+        print("No registrations found.")
+        return
+
+    print(f"\n=== Class {class_id} Roster ===")
+
+    for entry in roster:
+        print(
+            f"Member {entry['member_id']}: "
+            f"{entry['first_name']} {entry['last_name']} | "
+            f"Status: {entry['status']}"
+        )
+
+
+def trainer_management_menu() -> None:
+    """Run administrative trainer creation and discovery."""
+    while True:
+        print("\n=== Trainer Management ===")
+        print("1. Create trainer")
+        print("2. List trainers")
+        print("0. Return to admin menu")
+
+        choice = input("Select an option: ").strip()
+
+        if choice == "0":
+            return
+
+        try:
+            message = None
+
+            with get_db_session() as session:
+                if choice == "1":
+                    first_name = input("First name: ")
+                    last_name = input("Last name: ")
+                    email = input("Email: ")
+                    specialization = input("Specialization: ")
+
+                    trainer = create_trainer(
+                        session,
+                        first_name,
+                        last_name,
+                        email,
+                        specialization,
+                    )
+
+                    message = f"Trainer {trainer.trainer_id} created successfully."
+
+                elif choice == "2":
+                    print_trainers(session)
 
                 else:
                     print("Invalid option.")
@@ -534,6 +654,7 @@ def show_menu() -> None:
     print("1. Room Booking")
     print("2. Class Management")
     print("3. Billing & Payment")
+    print("4. Trainer Management")
     print("0. Return to Main Menu")
 
 
@@ -553,6 +674,9 @@ def run_admin_cli() -> None:
 
         elif choice == "3":
             billing_payment_menu()
+
+        elif choice == "4":
+            trainer_management_menu()
 
         elif choice == "0":
             return

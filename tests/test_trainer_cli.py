@@ -594,3 +594,45 @@ def test_book_pt_session_without_configured_rooms(capsys):
     mock_book.assert_not_called()
 
     assert "No rooms have been configured." in capsys.readouterr().out
+
+
+def test_commit_failure_does_not_report_success(capsys):
+    """A failed transaction must not produce a success message."""
+    from sqlalchemy.exc import SQLAlchemyError
+
+    fake_session = object()
+
+    @contextmanager
+    def failing_db_session():
+        yield fake_session
+        raise SQLAlchemyError("Simulated commit failure")
+
+    availability = SimpleNamespace(availability_id=12)
+
+    with (
+        patch(
+            "builtins.input",
+            side_effect=[
+                "1",
+                "5",
+                "2026-11-17 09:00",
+                "2026-11-17 12:00",
+                "0",
+            ],
+        ),
+        patch(
+            "app.trainers.trainer_cli.get_db_session",
+            side_effect=failing_db_session,
+        ),
+        patch(
+            "app.trainers.trainer_cli.add_trainer_availability",
+            return_value=availability,
+        ),
+    ):
+        run_trainer_cli()
+
+    output = capsys.readouterr().out
+
+    assert "Availability 12 created." not in output
+    assert "Database operation failed:" in output
+    assert "Simulated commit failure" in output

@@ -159,3 +159,44 @@ def test_main_setup_failure(capsys):
 
     assert result == 1
     assert "Setup failed." in capsys.readouterr().out
+
+
+def test_main_seed_trainer_demo(capsys):
+    """The integrated trainer seed must be available from the CLI."""
+    fake_session = object()
+
+    @contextmanager
+    def fake_db_session():
+        yield fake_session
+
+    demo = {
+        "member_ids": [1, 2, 3],
+        "trainer_ids": [1, 2],
+        "pt_session_ids": {
+            "Scheduled example": 1,
+            "Cancelled example": 2,
+            "Completed example": 3,
+        },
+    }
+
+    with (
+        patch("sys.argv", ["main.py", "--seed-trainer-demo"]),
+        patch(
+            "app.database.connection.get_db_session",
+            side_effect=fake_db_session,
+        ),
+        patch(
+            "app.database.trainer_setup.seed_trainer_demo",
+            return_value=demo,
+        ) as mock_seed,
+        patch("main.run_main_menu") as mock_menu,
+    ):
+        assert main() == 0
+
+    mock_seed.assert_called_once_with(fake_session)
+    mock_menu.assert_not_called()
+
+    output = capsys.readouterr().out
+
+    assert "Integrated trainer demo data created successfully." in output
+    assert "pt_session_ids:" in output

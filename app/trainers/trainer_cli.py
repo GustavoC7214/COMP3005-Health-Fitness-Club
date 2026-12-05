@@ -20,11 +20,18 @@ from app.trainers.trainer_service import (
     get_trainer_schedule,
     reschedule_pt_session,
 )
+from app.utils.validators import positive_id
 
 
 def read_integer(prompt: str) -> int:
-    """Read an integer from the user."""
-    return int(input(prompt).strip())
+    """Read and validate a positive integer identifier."""
+    label = prompt.strip().rstrip(":")
+    try:
+        value = int(input(prompt).strip())
+    except ValueError as exc:
+        raise ValueError(f"{label} must be a positive 32-bit integer.") from exc
+
+    return positive_id(value, label)
 
 
 def read_datetime(prompt: str) -> datetime:
@@ -63,6 +70,8 @@ def run_trainer_cli() -> None:
             continue
 
         try:
+            success_messages: list[str] = []
+
             with get_db_session() as session:
                 if choice == "1":
                     trainer_id = read_integer("Trainer ID: ")
@@ -72,7 +81,9 @@ def run_trainer_cli() -> None:
                     availability = add_trainer_availability(
                         session, trainer_id, start, end
                     )
-                    print(f"Availability {availability.availability_id} created.")
+                    success_messages.append(
+                        f"Availability {availability.availability_id} created."
+                    )
 
                 elif choice == "2":
                     trainer_id = read_integer("Trainer ID: ")
@@ -120,8 +131,8 @@ def run_trainer_cli() -> None:
                         room_id=room_id,
                     )
 
-                    print(f"PT session {booking.session_id} booked.")
-                    print(f"Assigned room: {booking.room_id}")
+                    success_messages.append(f"PT session {booking.session_id} booked.")
+                    success_messages.append(f"Assigned room: {booking.room_id}")
 
                 elif choice == "4":
                     session_id = read_integer("PT session ID: ")
@@ -129,12 +140,16 @@ def run_trainer_cli() -> None:
                     end = read_datetime("New end time")
 
                     booking = reschedule_pt_session(session, session_id, start, end)
-                    print(f"PT session {booking.session_id} rescheduled.")
+                    success_messages.append(
+                        f"PT session {booking.session_id} rescheduled."
+                    )
 
                 elif choice == "5":
                     session_id = read_integer("PT session ID: ")
                     booking = cancel_pt_session(session, session_id)
-                    print(f"PT session {booking.session_id} cancelled.")
+                    success_messages.append(
+                        f"PT session {booking.session_id} cancelled."
+                    )
 
                 elif choice == "6":
                     trainer_id = read_integer("Trainer ID: ")
@@ -198,7 +213,9 @@ def run_trainer_cli() -> None:
                         if metric is None:
                             print("  No health metrics recorded.")
                         else:
-                            print(f"  Recorded at: {metric['recorded_at']}")
+                            print(
+                                f"  Recorded at: {format_schedule_time(metric['recorded_at'])}"
+                            )
 
                             if metric["weight_kg"] is not None:
                                 print(f"  Weight: {metric['weight_kg']} kg")
@@ -226,6 +243,9 @@ def run_trainer_cli() -> None:
 
                             if goal["target_date"] is not None:
                                 print(f"    Target date: {goal['target_date']}")
+
+            for message in success_messages:
+                print(message)
 
         except (ValueError, OverflowError) as exc:
             print(f"Error: {exc}")

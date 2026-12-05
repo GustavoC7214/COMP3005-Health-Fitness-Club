@@ -53,6 +53,9 @@ The module also integrates with:
 - Select a configured room during booking.
 - Reschedule existing sessions.
 - Cancel scheduled sessions.
+- Reject bookings and rescheduling into the past.
+- Support member-facing booking, rescheduling, and cancellation
+  through shared scheduling services.
 - Validate trainer availability.
 - Validate member and trainer existence.
 - Validate room existence and capacity.
@@ -114,9 +117,21 @@ When two different trainers and members attempt to reserve
 the same room for overlapping sessions, one booking succeeds
 and the other is rejected.
 
-This verification covers concurrent PT room booking.
-It does not establish concurrency safety for every
-administrative scheduling operation.
+Additional concurrent integration tests verify:
+
+- PT rescheduling versus group class registration.
+- Group class updates versus PT booking.
+- Competing registrations for the final class spot.
+
+Scheduling operations coordinate shared trainer, member,
+class, session, and room records through row-level locking.
+
+These tests verify specific concurrent scenarios and do
+not establish correctness for every possible transaction
+interleaving.
+
+Successful CLI messages are displayed only after the
+associated database transaction commits.
 
 ## 7. Timestamp Convention
 
@@ -147,6 +162,17 @@ member dashboard.
 
 Cancelled PT sessions are excluded from upcoming sessions.
 
+Members can browse trainers, inspect future availability,
+book sessions, view their own booking history, reschedule,
+and cancel their own scheduled sessions.
+
+The member-facing scheduling service checks that the
+selected PT session belongs to the selected member before
+allowing rescheduling or cancellation.
+
+This ownership check does not replace authenticated
+user authorization.
+
 ### Administrative Management Integration
 
 The trainer module uses administrative room records and
@@ -157,6 +183,9 @@ and personal training sessions.
 
 The combined trainer schedule displays both personal
 training sessions and group fitness classes.
+
+Administrators can create trainer profiles and list
+existing trainers through the administrative interface.
 
 ## 9. File Structure
 
@@ -187,31 +216,54 @@ tests/test_trainer_schedule.py
 tests/test_scheduling_integration.py
     Cross-module and concurrent scheduling tests.
 
+app/members/member_pt_service.py
+    Member-facing scheduling and booking ownership checks.
+
+app/members/member_pt_cli.py
+    Member-facing personal training menus.
+
+app/database/trainer_setup.py
+    Integrated trainer demonstration data.
+
+tests/test_member_pt.py
+    Member-facing scheduling service tests.
+
+tests/test_member_pt_cli.py
+    Member-facing scheduling interface tests.
+
+tests/test_trainer_setup.py
+    Integrated trainer demonstration data tests.
+
 ## 10. Testing
 
-The trainer implementation includes:
+Trainer-related verification covers:
 
-- 54 trainer backend tests.
-- 18 trainer CLI tests.
-- 16 trainer schedule tests.
-- 9 cross-module scheduling integration tests.
+- Trainer backend operations and database constraints.
+- Trainer CLI operations and transaction failures.
+- Combined schedule construction and timestamp normalization.
+- Cross-module scheduling conflicts.
+- Concurrent scheduling operations.
+- Past appointment rejection.
+- Member-facing personal training scheduling.
+- Booking ownership validation.
+- Integrated demonstration data.
 
-Total: 97 trainer-related tests.
+The complete integrated project regression on December 5,
+2026 reported:
 
-The complete project regression suite reported:
-
-- 275 passed.
+- 392 passed.
 - 0 failed.
-- 2 skipped.
+- 0 skipped.
 
-The skipped tests are optional PostgreSQL checks that
-require the PG_SINGLE_BIN environment variable.
+Both PostgreSQL single-user smoke tests were enabled.
 
-The concurrent room booking test also passed five
-additional independent executions.
+Repository-wide Ruff linting and formatting checks passed.
 
-All Ruff checks passed for the trainer implementation
-and its associated test files.
+The concurrent scheduling tests also passed repeated
+independent executions during the integration audit.
+
+See README.md for the complete test configuration and
+module-specific test commands.
 
 ## 11. Running the Application
 
@@ -225,8 +277,13 @@ Initialize the configured PostgreSQL database:
 
 Populate demonstration records:
 
-    python main.py --seed-demo
-    python main.py --seed-admin-demo
+    python main.py --seed-trainer-demo
+
+The integrated seed includes member and administrative
+records together with scheduled, cancelled, and completed
+personal training examples.
+
+Use a fresh database for a reproducible demonstration.
 
 Launch the application:
 
@@ -264,8 +321,16 @@ trainer CLI requires room selection.
 Room conflict protection is implemented through shared
 service validation and transaction locking.
 
-Concurrent administrative class updates have not been
-exhaustively verified.
+Concurrent administrative class updates are covered by
+specific integration tests, but all possible transaction
+interleavings have not been exhaustively verified.
+
+Trainer availability represents working intervals rather
+than guaranteed unoccupied appointment slots.
+
+Availability creation and retrieval are implemented;
+availability editing and deletion are outside the
+implemented trainer operations.
 
 ## 14. Implementation Status
 

@@ -12,7 +12,9 @@ from app.admin.admin_service import (
     cancel_group_class,
     create_group_class,
     register_for_class,
+    update_group_class,
 )
+from app.models.member_attendance import ClassAttendance, GroupClass
 from app.models.trainer import PTSession
 from app.trainers.trainer_service import (
     book_pt_session,
@@ -332,3 +334,282 @@ def test_concurrent_pt_room_booking(admin_session, data):
         ).all()
 
         assert len(bookings) == 1
+
+
+def run_concurrent_operations(engine, first_operation, second_operation):
+    """Execute two scheduling operations in independent transactions."""
+    barrier = Barrier(2, timeout=10)
+
+    def attempt(operation):
+        with Session(
+            engine,
+            expire_on_commit=False,
+            autoflush=False,
+        ) as session:
+            session.execute(text("SET LOCAL lock_timeout = '5s'"))
+            session.execute(text("SET LOCAL statement_timeout = '10s'"))
+
+            barrier.wait()
+
+            try:
+                operation(session)
+                session.commit()
+                return ("accepted", None)
+
+            except ValueError as exc:
+                session.rollback()
+                return ("rejected", str(exc))
+
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        futures = [
+            executor.submit(attempt, first_operation),
+            executor.submit(attempt, second_operation),
+        ]
+
+        return [future.result(timeout=15) for future in futures]
+
+
+def test_concurrent_pt_reschedule_and_class_registration(
+    admin_session,
+    data,
+):
+    """A member cannot concurrently reschedule PT and register for a conflicting class."""
+    members, trainers, rooms, start = data
+
+    member_id = members[0].member_id
+    target_start = start + timedelta(hours=2)
+    target_end = start + timedelta(hours=3)
+
+    group_class = create_group_class(
+        admin_session,
+        "Concurrent Yoga",
+        trainers[0].trainer_id,
+        rooms[0].room_id,
+        5,
+        target_start,
+        target_end,
+    )
+
+    booking = book_pt_session(
+        admin_session,
+        member_id,
+        trainers[1].trainer_id,
+        start,
+        start + timedelta(hours=1),
+        room_id=rooms[1].room_id,
+    )
+
+    class_id = group_class.class_id
+    session_id = booking.session_id
+
+    engine = admin_session.get_bind()
+    admin_session.commit()
+
+    def reschedule(session):
+        reschedule_pt_session(
+            session,
+            session_id,
+            target_start,
+            target_end,
+        )
+
+    def register(session):
+        register_for_class(
+            session,
+            member_id,
+            class_id,
+        )
+
+    results = run_concurrent_operations(
+        engine,
+        reschedule,
+        register,
+    )
+
+    assert sorted(result[0] for result in results) == [
+        "accepted",
+        "rejected",
+    ]
+
+    rejection = next(result[1] for result in results if result[0] == "rejected")
+
+    assert "group class" in rejection.lower() or "pt session" in rejection.lower()
+
+    with Session(engine) as session:
+        persisted_booking = session.get(PTSession, session_id)
+
+        registration = session.get(
+            ClassAttendance,
+            (member_id, class_id),
+        )
+
+        moved = persisted_booking.start_time == target_start.replace(tzinfo=None)
+
+        registered = registration is not None and registration.status == "registered"
+
+        assert moved != registered
+
+
+def test_concurrent_class_update_and_pt_booking(
+    admin_session,
+    data,
+):
+    """Updating a class cannot create a conflicting PT booking for a registered member."""
+    members, trainers, rooms, start = data
+
+    member_id = members[0].member_id
+    class_trainer_id = trainers[0].trainer_id
+    pt_trainer_id = trainers[1].trainer_id
+    class_room_id = rooms[0].room_id
+    pt_room_id = rooms[1].room_id
+
+    target_start = start + timedelta(hours=2)
+    target_end = start + timedelta(hours=3)
+
+    group_class = create_group_class(
+        admin_session,
+        "Concurrent Pilates",
+        class_trainer_id,
+        class_room_id,
+        5,
+        start,
+        start + timedelta(hours=1),
+    )
+
+    class_id = group_class.class_id
+
+    register_for_class(
+        admin_session,
+        member_id,
+        class_id,
+    )
+
+    engine = admin_session.get_bind()
+    admin_session.commit()
+
+    def update(session):
+        update_group_class(
+            session,
+            class_id,
+            "Concurrent Pilates",
+            class_trainer_id,
+            class_room_id,
+            5,
+            target_start,
+            target_end,
+        )
+
+    def book(session):
+        book_pt_session(
+            session,
+            member_id,
+            pt_trainer_id,
+            target_start,
+            target_end,
+            room_id=pt_room_id,
+        )
+
+    results = run_concurrent_operations(
+        engine,
+        update,
+        book,
+    )
+
+    assert sorted(result[0] for result in results) == [
+        "accepted",
+        "rejected",
+    ]
+
+    rejection = next(result[1] for result in results if result[0] == "rejected")
+
+    assert "group class" in rejection.lower() or "pt session" in rejection.lower()
+
+    with Session(engine) as session:
+        persisted_class = session.get(GroupClass, class_id)
+
+        booking = session.scalar(
+            select(PTSession).where(
+                PTSession.member_id == member_id,
+                PTSession.status == "scheduled",
+            )
+        )
+
+        moved = persisted_class.start_time == target_start
+        booked = booking is not None
+
+        assert moved != booked
+
+        registration = session.get(
+            ClassAttendance,
+            (member_id, class_id),
+        )
+
+        assert registration.status == "registered"
+
+
+def test_concurrent_registration_for_last_class_spot(
+    admin_session,
+    data,
+):
+    """Two simultaneous registrations cannot exceed class capacity."""
+    members, trainers, rooms, start = data
+
+    member_ids = [
+        members[0].member_id,
+        members[1].member_id,
+    ]
+
+    group_class = create_group_class(
+        admin_session,
+        "Limited Capacity Class",
+        trainers[0].trainer_id,
+        rooms[0].room_id,
+        1,
+        start,
+        start + timedelta(hours=1),
+    )
+
+    class_id = group_class.class_id
+
+    engine = admin_session.get_bind()
+    admin_session.commit()
+
+    def register_first(session):
+        register_for_class(
+            session,
+            member_ids[0],
+            class_id,
+        )
+
+    def register_second(session):
+        register_for_class(
+            session,
+            member_ids[1],
+            class_id,
+        )
+
+    results = run_concurrent_operations(
+        engine,
+        register_first,
+        register_second,
+    )
+
+    assert sorted(result[0] for result in results) == [
+        "accepted",
+        "rejected",
+    ]
+
+    rejection = next(result[1] for result in results if result[0] == "rejected")
+
+    assert "capacity" in rejection.lower()
+
+    with Session(engine) as session:
+        registrations = session.scalars(
+            select(ClassAttendance).where(
+                ClassAttendance.class_id == class_id,
+                ClassAttendance.status == "registered",
+            )
+        ).all()
+
+        assert len(registrations) == 1
+        assert registrations[0].member_id in member_ids

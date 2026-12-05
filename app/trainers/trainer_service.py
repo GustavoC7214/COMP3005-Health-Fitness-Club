@@ -1,6 +1,6 @@
 """Business logic for trainer availability and scheduling."""
 
-from datetime import datetime
+from datetime import UTC, datetime
 
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
@@ -70,6 +70,11 @@ def get_trainer_availability(
     )
 
 
+def current_utc_time() -> datetime:
+    """Return the current UTC time in the database's naive format."""
+    return datetime.now(UTC).replace(tzinfo=None)
+
+
 def book_pt_session(
     session: Session,
     member_id: int,
@@ -84,6 +89,9 @@ def book_pt_session(
 
     if start_time >= end_time:
         raise ValueError("End time must be after start time.")
+
+    if start_time <= current_utc_time():
+        raise ValueError("PT session start time must be in the future.")
 
     # Serialize booking changes for this trainer.
     trainer = session.scalar(
@@ -182,6 +190,9 @@ def reschedule_pt_session(
     if new_start_time >= new_end_time:
         raise ValueError("End time must be after start time.")
 
+    if new_start_time <= current_utc_time():
+        raise ValueError("PT session start time must be in the future.")
+
     booking = session.scalar(
         select(PTSession)
         .where(PTSession.session_id == session_id)
@@ -199,6 +210,11 @@ def reschedule_pt_session(
         select(Trainer)
         .where(Trainer.trainer_id == booking.trainer_id)
         .with_for_update()
+    )
+
+    # Coordinate rescheduling with other member scheduling operations.
+    session.scalar(
+        select(Member).where(Member.member_id == booking.member_id).with_for_update()
     )
 
     available_slot = session.scalar(

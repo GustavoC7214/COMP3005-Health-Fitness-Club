@@ -1494,3 +1494,140 @@ def test_cancelled_pt_session_releases_room(db_session, trainer, member):
     assert second_booking.status == "scheduled"
     assert second_booking.room_id == room.room_id
     assert first_booking.session_id != second_booking.session_id
+
+
+@pytest.fixture(autouse=True)
+def fixed_scheduling_clock(monkeypatch):
+    """Keep fixed-date trainer service tests independent of the real clock."""
+    monkeypatch.setattr(
+        "app.trainers.trainer_service.current_utc_time",
+        lambda: datetime(2026, 1, 1),
+    )
+
+
+@pytest.mark.parametrize(
+    "start_time,end_time",
+    [
+        (
+            datetime(2025, 12, 31, 9),
+            datetime(2025, 12, 31, 10),
+        ),
+        (
+            datetime(2026, 1, 1, 0),
+            datetime(2026, 1, 1, 1),
+        ),
+        (
+            datetime(2025, 12, 31, 23, tzinfo=UTC),
+            datetime(2026, 1, 1, 1, tzinfo=UTC),
+        ),
+    ],
+)
+def test_reject_pt_booking_not_in_future(
+    db_session,
+    trainer,
+    member,
+    start_time,
+    end_time,
+):
+    """Past and already-starting PT appointments must be rejected."""
+    add_trainer_availability(
+        db_session,
+        trainer.trainer_id,
+        start_time,
+        end_time,
+    )
+
+    with pytest.raises(ValueError, match="must be in the future"):
+        book_pt_session(
+            db_session,
+            member,
+            trainer.trainer_id,
+            start_time,
+            end_time,
+        )
+
+    assert (
+        get_trainer_schedule(
+            db_session,
+            trainer.trainer_id,
+        )
+        == []
+    )
+
+
+def test_reject_rescheduling_pt_into_past(
+    db_session,
+    trainer,
+    member,
+):
+    """A rejected reschedule must preserve the original appointment."""
+    original_start = datetime(2026, 11, 15, 9)
+    original_end = datetime(2026, 11, 15, 10)
+
+    past_start = datetime(2025, 12, 31, 9)
+    past_end = datetime(2025, 12, 31, 10)
+
+    add_trainer_availability(
+        db_session,
+        trainer.trainer_id,
+        original_start,
+        original_end,
+    )
+
+    add_trainer_availability(
+        db_session,
+        trainer.trainer_id,
+        past_start,
+        past_end,
+    )
+
+    booking = book_pt_session(
+        db_session,
+        member,
+        trainer.trainer_id,
+        original_start,
+        original_end,
+    )
+
+    with pytest.raises(ValueError, match="must be in the future"):
+        reschedule_pt_session(
+            db_session,
+            booking.session_id,
+            past_start,
+            past_end,
+        )
+
+    db_session.refresh(booking)
+
+    assert booking.start_time == original_start
+    assert booking.end_time == original_end
+    assert booking.status == "scheduled"
+
+
+def test_accept_future_pt_booking(
+    db_session,
+    trainer,
+    member,
+):
+    """A valid appointment after the current UTC time must be accepted."""
+    start_time = datetime(2026, 1, 1, 1)
+    end_time = datetime(2026, 1, 1, 2)
+
+    add_trainer_availability(
+        db_session,
+        trainer.trainer_id,
+        start_time,
+        end_time,
+    )
+
+    booking = book_pt_session(
+        db_session,
+        member,
+        trainer.trainer_id,
+        start_time,
+        end_time,
+    )
+
+    assert booking.start_time == start_time
+    assert booking.end_time == end_time
+    assert booking.status == "scheduled"
